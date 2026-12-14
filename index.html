@@ -1,0 +1,2487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Device Cart Logistics & Timetable Optimiser</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for client-side Excel / CSV parsing -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    /* Custom scrollbar for horizontal timetable */
+    .timetable-scroll::-webkit-scrollbar {
+      height: 10px;
+    }
+    .timetable-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 6px;
+    }
+    .timetable-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 6px;
+    }
+    .timetable-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Print stylesheet for clean checklist / timetable printing */
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 0 !important;
+      }
+      .print-shadow-none {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+      }
+      .timetable-scroll {
+        overflow: visible !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Toast Notification Banner (Replaces alert) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md pointer-events-none no-print"></div>
+
+  <!-- Booking Detail & Edit Modal -->
+  <div id="booking-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print" onclick="closeModal()">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 transform transition-all" onclick="event.stopPropagation()">
+      <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <div class="flex items-center gap-2 mb-1.5">
+            <span id="modal-level-badge" class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold text-white">Level 6</span>
+            <span id="modal-new-badge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">LAST-MINUTE</span>
+          </div>
+          <h3 id="modal-title" class="text-lg font-bold text-slate-900">P6-6 (66)</h3>
+          <p id="modal-time" class="text-sm text-slate-500 font-medium">0730-0830</p>
+        </div>
+        <button onclick="closeModal()" class="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="py-4 space-y-3 text-sm">
+        <div class="flex justify-between">
+          <span class="text-slate-500">Original Cart:</span>
+          <span id="modal-orig-cart" class="font-semibold text-slate-800">cart1</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Assigned Cart:</span>
+          <span id="modal-new-cart" class="font-bold text-blue-600">cart1</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Booked For:</span>
+          <span id="modal-teacher" class="font-medium text-slate-800 text-right">Teacher Name</span>
+        </div>
+        <div id="modal-booked-by-row" class="flex justify-between hidden">
+          <span class="text-slate-500">Booked By:</span>
+          <span id="modal-booked-by" class="font-medium text-slate-700 text-right">Admin</span>
+        </div>
+        <div class="pt-2 border-t border-slate-100">
+          <span class="text-slate-500 block mb-1">Raw Remarks / Purpose:</span>
+          <p id="modal-remarks" class="bg-slate-50 p-2.5 rounded-lg text-slate-700 font-mono text-xs break-words">—</p>
+        </div>
+      </div>
+      <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="modal-toggle-lock-btn" onclick="toggleModalBookingLock()" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-xl transition">
+            Toggle Lock
+          </button>
+          <button id="modal-delete-btn" onclick="deleteModalBooking()" class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition">
+            Delete Booking
+          </button>
+        </div>
+        <button onclick="closeModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold rounded-xl transition">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- + Last Minute Booking Modal -->
+  <div id="last-minute-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print" onclick="closeLastMinuteModal()">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 transform transition-all max-h-[92vh] overflow-y-auto" onclick="event.stopPropagation()">
+      <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 mb-1">Ad-Hoc Entry</span>
+          <h3 class="text-lg font-bold text-slate-900">+ Add Last-Minute Booking</h3>
+          <p class="text-xs text-slate-500">Adds directly to the active schedule and recalculates logistics checklists.</p>
+        </div>
+        <button onclick="closeLastMinuteModal()" class="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="last-minute-form" onsubmit="submitLastMinuteBooking(event)" class="py-4 space-y-4 text-sm">
+        <!-- Class / Room with Live Floor Match -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Class / Classroom *</label>
+            <input type="text" id="lm-room" required placeholder="e.g. P4-3, 43, B4-01, C501" oninput="handleLastMinuteRoomInput()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+            <p id="lm-room-match-hint" class="text-[11px] text-slate-500 mt-1">Type a class or room code to auto-detect floor level.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Floor Level</label>
+            <select id="lm-level" onchange="updateLastMinuteCartOptions()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm bg-white">
+              <option value="">Auto / Unmatched</option>
+              <option value="1">Level 1</option>
+              <option value="2">Level 2</option>
+              <option value="3">Level 3</option>
+              <option value="4">Level 4</option>
+              <option value="5">Level 5</option>
+              <option value="6">Level 6</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Start Period & End Period -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Start Period *</label>
+            <select id="lm-start-period" onchange="syncLastMinuteEndPeriod()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">End Period *</label>
+            <select id="lm-end-period" onchange="updateLastMinuteCartOptions()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm bg-white"></select>
+          </div>
+        </div>
+
+        <!-- Resource / Cart Selector -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-slate-700">Resource / Cart *</label>
+            <span id="lm-cart-availability-hint" class="text-[11px] font-semibold text-emerald-700"></span>
+          </div>
+          <select id="lm-cart" onchange="checkLastMinuteConflictBanner()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm bg-white font-medium"></select>
+          <div id="lm-conflict-warning" class="hidden mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2">
+            <span id="lm-conflict-text">Conflict detected on selected cart.</span>
+            <button type="button" id="lm-use-suggested-btn" onclick="applySuggestedCart()" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold transition">
+              Use Free Cart
+            </button>
+          </div>
+        </div>
+
+        <!-- Teacher & Booked By -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Teacher Name (Booked For) *</label>
+            <input type="text" id="lm-teacher" required placeholder="e.g. Mr Tan Wei Ming" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Booked By (Optional)</label>
+            <input type="text" id="lm-booked-by" placeholder="Leave blank if same" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+          </div>
+        </div>
+
+        <!-- Remarks & Lock -->
+        <div class="space-y-2">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Remarks / Activity Notes (Optional)</label>
+            <input type="text" id="lm-remarks" placeholder="e.g. Science SLS quiz, Art lesson" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+          </div>
+          <label class="inline-flex items-center gap-2 cursor-pointer pt-1">
+            <input type="checkbox" id="lm-locked" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+            <span class="text-xs font-semibold text-slate-700">Lock booking (🔒 cannot change / exclude from auto-shuffling)</span>
+          </label>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeLastMinuteModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold transition">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs transition">Add Booking</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Top App Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Device Cart Logistics & Timetable Optimiser</h1>
+          <p class="text-xs sm:text-sm text-slate-500" id="schedule-date-subtitle">Daily Booking Schedule & Floor-Travel Minimiser</p>
+        </div>
+      </div>
+
+      <!-- Layout Status & Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="layout-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          Default 6-Level School Layout Active
+        </span>
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-2xs transition">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+          <span>Update School Layout (.xlsx)</span>
+          <input type="file" id="layout-upload" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleLayoutUpload(event)" />
+        </label>
+        <button id="reset-layout-btn" onclick="resetDefaultLayout()" class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+          Reset Default Layout
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Upload Dropzone & Demo Banner -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 no-print">
+      <!-- Primary Dropzone -->
+      <div id="dropzone" class="lg:col-span-2 bg-white border-2 border-dashed border-blue-300 hover:border-blue-500 rounded-2xl p-6 transition-all cursor-pointer flex flex-col sm:flex-row items-center justify-between gap-4 shadow-2xs" onclick="document.getElementById('booking-upload').click()">
+        <div class="flex items-center gap-4 text-center sm:text-left">
+          <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Upload Daily Booking Schedule (.xlsx / .csv)</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Drag & drop your daily booking export here, or click to browse. Automatically parses periods, classrooms, and locks.</p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <span class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Select File
+          </span>
+        </div>
+        <input type="file" id="booking-upload" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleBookingUpload(event)" />
+      </div>
+
+      <!-- Data Mode Status Card -->
+      <div id="demo-status-card" class="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-200/80 text-amber-900">
+              Sample Data Loaded
+            </span>
+            <button onclick="loadSampleData()" class="text-xs font-semibold text-amber-800 hover:underline">Reload Demo</button>
+          </div>
+          <p class="text-xs text-amber-900/90 mt-2 leading-relaxed">
+            Currently displaying sample bookings (<strong>Thursday, 22 October 2026</strong>). Upload your daily Excel/CSV file on the left to process a new schedule.
+          </p>
+        </div>
+        <div class="text-xs font-medium text-amber-800 flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span>100% browser-based — no data leaves your PC</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Summary Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs print-shadow-none">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Bookings</p>
+        <div class="mt-2 flex items-baseline justify-between">
+          <p id="kpi-total" class="text-2xl sm:text-3xl font-extrabold text-slate-900">0</p>
+          <span id="kpi-carts-count" class="text-xs font-medium text-slate-500">0 active carts</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs print-shadow-none">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Floor Jumps Saved</p>
+        <div class="mt-2 flex items-baseline justify-between">
+          <p id="kpi-jumps-saved" class="text-2xl sm:text-3xl font-extrabold text-emerald-600">0</p>
+          <span id="kpi-jumps-detail" class="text-xs font-medium text-slate-500">0 → 0 floors</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs print-shadow-none">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cart Swaps Made</p>
+        <div class="mt-2 flex items-baseline justify-between">
+          <p id="kpi-swaps" class="text-2xl sm:text-3xl font-extrabold text-blue-600">0</p>
+          <span class="text-xs font-medium text-slate-500">reassignments</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs print-shadow-none">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Locked / Unmatched</p>
+        <div class="mt-2 flex items-baseline justify-between">
+          <p id="kpi-locked-unmatched" class="text-2xl sm:text-3xl font-extrabold text-slate-800">0 / 0</p>
+          <span class="text-xs font-medium text-slate-500">🔒 locked / ⚠️ flags</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Assumptions & Items to Clarify Alert Panel -->
+    <section id="assumptions-panel" class="bg-amber-50/90 border border-amber-300 rounded-2xl p-4 sm:p-5 shadow-2xs hidden">
+      <div class="flex items-start gap-3">
+        <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        </div>
+        <div class="flex-1">
+          <h3 class="text-sm font-bold text-amber-950">Assumptions & Items to Clarify</h3>
+          <ul id="assumptions-list" class="mt-2 space-y-1.5 text-xs sm:text-sm text-amber-900 list-disc pl-5"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace Navigation Tabs -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden print-shadow-none">
+      <div class="border-b border-slate-200 px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60 no-print">
+        <nav class="flex flex-wrap gap-1.5" aria-label="Workspace Tabs">
+          <button id="tab-btn-timetable" onclick="switchTab('timetable')" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-blue-600 text-blue-700 bg-white transition">
+            1. Visual Timetable
+          </button>
+          <button id="tab-btn-instructions" onclick="switchTab('instructions')" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 transition">
+            2. Admin Instructions & Checklist
+          </button>
+          <button id="tab-btn-schedules" onclick="switchTab('schedules')" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 transition">
+            3. Full Schedule by Cart
+          </button>
+          <button id="tab-btn-report" onclick="switchTab('report')" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 transition">
+            4. Formatted Daily Report
+          </button>
+        </nav>
+
+        <div class="pb-2 flex items-center gap-2">
+          <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+            Print View
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: VISUAL TIMETABLE -->
+      <div id="tab-timetable" class="tab-content p-4 sm:p-6 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <!-- Mode Toggle & Interactive Action Controls -->
+          <div class="flex flex-wrap items-center gap-2 no-print">
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+              <button id="view-opt-btn" onclick="setTimetableMode('opt')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-2xs transition">
+                Optimised Schedule
+              </button>
+              <button id="view-orig-btn" onclick="setTimetableMode('orig')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition">
+                Original Schedule
+              </button>
+            </div>
+
+            <button onclick="openLastMinuteModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-2xs transition cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+              + Last Minute Booking
+            </button>
+
+            <button onclick="rerunAutoOptimiser()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition cursor-pointer" title="Re-run the floor-travel optimiser on unlocked bookings">
+              <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              Re-run Auto-Optimiser
+            </button>
+
+            <button id="reset-manual-edits-btn" onclick="resetManualEdits()" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold transition cursor-pointer">
+              Reset Manual Edits
+            </button>
+          </div>
+
+          <!-- Floor Color Legend -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="font-semibold text-slate-500 mr-1">Floors:</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-cyan-600">Level 1</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-teal-600">Level 2</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-blue-600">Level 3</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-violet-600">Level 4</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-amber-600">Level 5</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-rose-600">Level 6</span>
+            <span class="px-2 py-1 rounded-md font-bold text-white bg-slate-500">Unmatched</span>
+            <span class="ml-1 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-50 border border-dashed border-amber-500 text-amber-900 font-semibold">
+              Reassigned
+            </span>
+          </div>
+        </div>
+
+        <!-- Timetable Grid Container -->
+        <div class="border border-slate-200 rounded-xl overflow-x-auto timetable-scroll bg-white">
+          <div id="timetable-grid" class="min-w-[1380px]"></div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 no-print">
+          <p><strong>Drag & Drop:</strong> Drag any unlocked booking block to another cart row or period column to reposition it. All checklists and reports update immediately.</p>
+          <p>Click any block to inspect, lock/unlock, or delete.</p>
+        </div>
+      </div>
+
+      <!-- TAB 2: ADMIN INSTRUCTIONS & CHECKLIST (OUTPUTS 2, 3, 4) -->
+      <div id="tab-instructions" class="tab-content hidden p-4 sm:p-6 space-y-8">
+        <!-- Output 2: Summary of Cart Swaps -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-slate-900">Output 2 — Summary of Cart Swaps</h3>
+            <span id="swap-count-pill" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">0 Swaps</span>
+          </div>
+          <div id="swaps-table-container" class="overflow-x-auto border border-slate-200 rounded-xl"></div>
+        </div>
+
+        <!-- Output 4: Quick Reference Checklist -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Output 4 — Quick Reference Logistics Checklist</h3>
+              <p class="text-xs text-slate-500">Tick off physical cart movements as they are completed by the admin/tech team.</p>
+            </div>
+            <button onclick="resetChecklistTicks()" class="no-print text-xs font-semibold text-blue-600 hover:underline">Reset Ticks</button>
+          </div>
+          <div id="checklist-table-container" class="overflow-x-auto border border-slate-200 rounded-xl"></div>
+        </div>
+
+        <!-- Output 3: Cart Shuffling Instructions -->
+        <div class="space-y-3">
+          <h3 class="text-base font-bold text-slate-900">Output 3 — Chronological Cart Shuffling Instructions</h3>
+          <div id="prose-instructions-container" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: FULL SORTED SCHEDULE BY CART (OUTPUT 1) -->
+      <div id="tab-schedules" class="tab-content hidden p-4 sm:p-6 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Output 1 — Full Sorted Schedule by Cart</h3>
+            <p class="text-xs text-slate-500">Complete chronological view per cart showing both Original Cart and Optimised New Cart.</p>
+          </div>
+        </div>
+        <div id="full-schedules-container" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
+      </div>
+
+      <!-- TAB 4: FORMATTED DAILY BOOKING REPORT (STEP 3) -->
+      <div id="tab-report" class="tab-content hidden p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Step 3 — Standardised Daily Booking Report</h3>
+            <p class="text-xs text-slate-500">Grouped by resource category in strict chronological format with merged consecutive periods.</p>
+          </div>
+          <button onclick="copyFormattedReport()" class="no-print inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold shadow-2xs transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+            Copy Report to Clipboard
+          </button>
+        </div>
+        <div class="relative">
+          <textarea id="formatted-report-text" readonly rows="24" class="w-full font-mono text-xs sm:text-sm bg-slate-900 text-slate-100 p-5 rounded-xl border border-slate-700 leading-relaxed focus:outline-none"></textarea>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    /* ==========================================================================
+       1. DEFAULT 6-LEVEL SCHOOL ROOM DATABASE & MATCHING ENGINE
+       ========================================================================== */
+    const DEFAULT_ROOM_MAP_SPEC = [
+      // Level 1
+      { level: 1, aliases: ['2-1', 'P2-1', 'P21', '21', 'P2/1', 'B1-01', 'B101'], label: 'P2-1 (21)' },
+      { level: 1, aliases: ['2-2', 'P2-2', 'P22', '22', 'P2/2', 'B1-02', 'B102'], label: 'P2-2 (22)' },
+      { level: 1, aliases: ['2-3', 'P2-3', 'P23', '23', 'P2/3', 'B1-03', 'B103'], label: 'P2-3 (23)' },
+      { level: 1, aliases: ['MATH Rm', 'Math focus room', 'A1-01', 'A101'], label: 'MATH Rm (A1-01)' },
+      { level: 1, aliases: ['Pastoral Care Rm', 'A1-02', 'A102'], label: 'Pastoral Care Rm (A1-02)' },
+      { level: 1, aliases: ['Counselling Rm', 'A1-03', 'A103'], label: 'Counselling Rm (A1-03)' },
+      { level: 1, aliases: ['LBS Rm 1', 'A1-04', 'A104'], label: 'LBS Rm 1 (A1-04)' },
+      { level: 1, aliases: ['LBS Rm 2 (VSP Rm)', 'LBS Rm 2', 'VSP Rm', 'A1-05', 'A105'], label: 'LBS Rm 2 (A1-05)' },
+      { level: 1, aliases: ['Art & Crafts Rm 3', 'Art room 3', 'Art Rm 3', 'A1-06', 'A106'], label: 'Art & Crafts Rm 3 (A1-06)' },
+      { level: 1, aliases: ['Art & Crafts Rm 2', 'Art room 2', 'Art Rm 2', 'A1-07', 'A107'], label: 'Art & Crafts Rm 2 (A1-07)' },
+      { level: 1, aliases: ['Art & Crafts Rm 1', 'Art room 1', 'Art Rm 1', 'A1-08', 'A108'], label: 'Art & Crafts Rm 1 (A1-08)' },
+      { level: 1, aliases: ['CCA Rm/ALUMNI', 'CCA Rm', 'ALUMNI', 'D1-02', 'D102'], label: 'CCA Rm/ALUMNI (D1-02)' },
+      { level: 1, aliases: ['Games & Eqpt Rm (ISH)', 'Games & Eqpt Rm', 'ISH', 'F1-01', 'F101'], label: 'Games & Eqpt Rm (F1-01)' },
+      { level: 1, aliases: ['Canteen Learn @', 'Learn@Canteen', 'Uniform Corner', 'Canteen'], label: 'Canteen' },
+      { level: 1, aliases: ["Cleaners' Store", 'Cleaners Store', 'E1-02', 'E102'], label: "Cleaners' Store (E1-02)" },
+      { level: 1, aliases: ['Bottle Store', 'E1-03', 'E103'], label: 'Bottle Store (E1-03)' },
+      { level: 1, aliases: ['Stores for Gourmet', 'E1-05', 'E105'], label: 'Stores for Gourmet (E1-05)' },
+      { level: 1, aliases: ['Emergency Store', 'E1-06', 'E106'], label: 'Emergency Store (E1-06)' },
+      { level: 1, aliases: ['Bookshop', 'E1-08', 'E108'], label: 'Bookshop (E1-08)' },
+      { level: 1, aliases: ["Principal's Rm", 'Principals Rm', 'C1-08', 'C108'], label: "Principal's Rm (C1-08)" },
+      { level: 1, aliases: ['VP 1', 'C1-09', 'C109'], label: 'VP 1 (C1-09)' },
+      { level: 1, aliases: ['VP 2', 'C1-10', 'C110'], label: 'VP 2 (C1-10)' },
+      { level: 1, aliases: ['VP 3', 'C1-11', 'C111'], label: 'VP 3 (C1-11)' },
+      { level: 1, aliases: ['General Office', 'GO', 'C1-13', 'C113'], label: 'General Office (C1-13)' },
+      { level: 1, aliases: ['Conference Rm', 'C1-07', 'C107'], label: 'Conference Rm (C1-07)' },
+      { level: 1, aliases: ['Sick Bay', 'C1-12', 'C112'], label: 'Sick Bay (C1-12)' },
+      { level: 1, aliases: ['Printing Rm (GO)', 'Printing Rm', 'C1-15', 'C115'], label: 'Printing Rm (C1-15)' },
+      { level: 1, aliases: ['General Office (Store)', 'C1-16', 'C116'], label: 'GO Store (C1-16)' },
+      { level: 1, aliases: ['Central Server Rm (GO)', 'Central Server Rm', 'C1-14', 'C114'], label: 'Central Server Rm (C1-14)' },
+      { level: 1, aliases: ['LAN Rm 1', 'C1-17', 'C117'], label: 'LAN Rm 1 (C1-17)' },
+      { level: 1, aliases: ['Dental Clinic', 'C1-05', 'C105'], label: 'Dental Clinic (C1-05)' },
+      { level: 1, aliases: ['Heritage Rm', 'Heritage Room', 'C1-06', 'C106'], label: 'Heritage Rm (C1-06)' },
+      { level: 1, aliases: ['Staff Rm Level 1', 'Staff room 1', 'Staff Rm 1', 'C1-04', 'C104'], label: 'Staff Rm 1 (C1-04)' },
+      { level: 1, aliases: ['Staff Meeting Rm 3', 'Meeting room 3', 'C1-01', 'C101'], label: 'Staff Meeting Rm 3 (C1-01)' },
+      { level: 1, aliases: ['Staff Meeting Rm 4', 'Meeting room 4', 'C1-02', 'C102'], label: 'Staff Meeting Rm 4 (C1-02)' },
+      { level: 1, aliases: ['Staff Meeting Rm 5', 'Meeting room 5', 'C1-03', 'C103'], label: 'Staff Meeting Rm 5 (C1-03)' },
+
+      // Level 2
+      { level: 2, aliases: ['1-1', 'P1-1', 'P11', '11', 'P1/1', 'A2-01', 'A201'], label: 'P1-1 (11)' },
+      { level: 2, aliases: ['1-2', 'P1-2', 'P12', '12', 'P1/2', 'A2-02', 'A202'], label: 'P1-2 (12)' },
+      { level: 2, aliases: ['1-3', 'P1-3', 'P13', '13', 'P1/3', 'A2-03', 'A203'], label: 'P1-3 (13)' },
+      { level: 2, aliases: ['1-4', 'P1-4', 'P14', '14', 'P1/4', 'A2-04', 'A204'], label: 'P1-4 (14)' },
+      { level: 2, aliases: ['1-5', 'P1-5', 'P15', '15', 'P1/5', 'A2-05', 'A205'], label: 'P1-5 (15)' },
+      { level: 2, aliases: ['1-6', 'P1-6', 'P16', '16', 'P1/6', 'A2-06', 'A206'], label: 'P1-6 (16)' },
+      { level: 2, aliases: ['1-7', 'P1-7', 'P17', '17', 'P1/7', 'B2-01', 'B201'], label: 'P1-7 (17)' },
+      { level: 2, aliases: ['1-8', 'P1-8', 'P18', '18', 'P1/8', 'B2-02', 'B202'], label: 'P1-8 (18)' },
+      { level: 2, aliases: ['1-9', 'P1-9', 'P19', '19', 'P1/9', 'B2-03', 'B203'], label: 'P1-9 (19)' },
+      { level: 2, aliases: ['2-4', 'P2-4', 'P24', '24', 'P2/4', 'B2-04', 'B204'], label: 'P2-4 (24)' },
+      { level: 2, aliases: ['2-5', 'P2-5', 'P25', '25', 'P2/5', 'B2-05', 'B205'], label: 'P2-5 (25)' },
+      { level: 2, aliases: ['CCA Rm 2 (CO)', 'CCA Rm 2', 'D2-01', 'D201'], label: 'CCA Rm 2 (D2-01)' },
+      { level: 2, aliases: ['CCA Rm 3 (CO)', 'CCA Rm 3', 'D2-02', 'D202'], label: 'CCA Rm 3 (D2-02)' },
+      { level: 2, aliases: ['Media Resource Library', 'Library', 'C2-07', 'C207'], label: 'Media Resource Library (C2-07)' },
+      { level: 2, aliases: ['(Library) Instructional Area', 'Library Instructional Area', 'C2-11', 'C211'], label: 'Library Instructional Area (C2-11)' },
+      { level: 2, aliases: ['Librarian Workroom', 'C2-10', 'C210'], label: 'Librarian Workroom (C2-10)' },
+      { level: 2, aliases: ['AV Control Rm', 'C2-09', 'C209'], label: 'AV Control Rm (C2-09)' },
+      { level: 2, aliases: ['ISH Store', 'F2-06', 'F206'], label: 'ISH Store (F2-06)' },
+      { level: 2, aliases: ['Multi Purpose Hall (MPH)', 'MPH', 'Hall', 'E2-01', 'E201'], label: 'Multi Purpose Hall (E2-01)' },
+      { level: 2, aliases: ['Furniture Store', 'E2-02', 'E202'], label: 'Furniture Store (E2-02)' },
+      { level: 2, aliases: ['Staff Rm 2 Level 2', 'Staff room 2', 'Staff Rm 2', 'C2-05', 'C205'], label: 'Staff Rm 2 (C2-05)' },
+      { level: 2, aliases: ['Staff Meeting Rm 1', 'Meeting room 1', 'C2-03', 'C203'], label: 'Staff Meeting Rm 1 (C2-03)' },
+      { level: 2, aliases: ['Staff Meeting Rm 2', 'Meeting room 2', 'C2-04', 'C204'], label: 'Staff Meeting Rm 2 (C2-04)' },
+      { level: 2, aliases: ['Staff Resource Rm', 'C2-06', 'C206'], label: 'Staff Resource Rm (C2-06)' },
+      { level: 2, aliases: ['Staff Lounge', 'C2-01', 'C201'], label: 'Staff Lounge (C2-01)' },
+      { level: 2, aliases: ['Family Rm', 'C2-02', 'C202'], label: 'Family Rm (C2-02)' },
+
+      // Level 3
+      { level: 3, aliases: ['2-6', 'P2-6', 'P26', '26', 'P2/6', 'B3-01', 'B301'], label: 'P2-6 (26)' },
+      { level: 3, aliases: ['2-7', 'P2-7', 'P27', '27', 'P2/7', 'B3-02', 'B302'], label: 'P2-7 (27)' },
+      { level: 3, aliases: ['2-8', 'P2-8', 'P28', '28', 'P2/8', 'B3-03', 'B303'], label: 'P2-8 (28)' },
+      { level: 3, aliases: ['2-9', 'P2-9', 'P29', '29', 'P2/9', 'B3-04', 'B304'], label: 'P2-9 (29)' },
+      { level: 3, aliases: ['3-1', 'P3-1', 'P31', '31', 'P3/1', 'A3-03', 'A303'], label: 'P3-1 (31)' },
+      { level: 3, aliases: ['3-2', 'P3-2', 'P32', '32', 'P3/2', 'A3-04', 'A304'], label: 'P3-2 (32)' },
+      { level: 3, aliases: ['3-3', 'P3-3', 'P33', '33', 'P3/3', 'A3-05', 'A305'], label: 'P3-3 (33)' },
+      { level: 3, aliases: ['SBB Rm 1', 'Starbright', 'B3-05', 'B305'], label: 'SBB Rm 1 (B3-05)' },
+      { level: 3, aliases: ['SBB Rm 2', 'B3-06', 'B306'], label: 'SBB Rm 2 (B3-06)' },
+      { level: 3, aliases: ['Computer Rm 1', 'Com lab 1', 'Computer Lab 1', 'C3-07', 'C307'], label: 'Computer Rm 1 (C3-07)' },
+      { level: 3, aliases: ['Computer Rm 2', 'Com lab 2', 'Computer Lab 2', 'A3-01', 'A301'], label: 'Computer Rm 2 (A3-01)' },
+      { level: 3, aliases: ['Computer Rm 3', 'Com lab 3', 'Computer Lab 3', 'A3-02', 'A302'], label: 'Computer Rm 3 (A3-02)' },
+      { level: 3, aliases: ['Music Rm 1', 'D3-01', 'D301'], label: 'Music Rm 1 (D3-01)' },
+      { level: 3, aliases: ['Music Rm 2', 'C3-02', 'C302'], label: 'Music Rm 2 (C3-02)' },
+      { level: 3, aliases: ['Music Rm 3', 'C3-05', 'C305'], label: 'Music Rm 3 (C3-05)' },
+      { level: 3, aliases: ['Music Store', 'C3-03', 'C303'], label: 'Music Store (C3-03)' },
+      { level: 3, aliases: ['Band Rm (Guzheng)', 'Band Rm', 'Guzheng', 'C3-01', 'C301'], label: 'Band Rm (C3-01)' },
+      { level: 3, aliases: ['IT Learning Resource Rm', 'C3-06', 'C306'], label: 'IT Learning Resource Rm (C3-06)' },
+      { level: 3, aliases: ['Lecture Theatre', 'LT', 'C3-08', 'C308'], label: 'Lecture Theatre (C3-08)' },
+      { level: 3, aliases: ['Control Rm in MPH', 'E3-01', 'E301'], label: 'Control Rm in MPH (E3-01)' },
+      { level: 3, aliases: ['Health & Fitness Rm', 'E3-02', 'E302'], label: 'Health & Fitness Rm (E3-02)' },
+
+      // Level 4
+      { level: 4, aliases: ['3-4', 'P3-4', 'P34', '34', 'P3/4', 'A4-01', 'A401'], label: 'P3-4 (34)' },
+      { level: 4, aliases: ['3-5', 'P3-5', 'P35', '35', 'P3/5', 'A4-02', 'A402'], label: 'P3-5 (35)' },
+      { level: 4, aliases: ['3-6', 'P3-6', 'P36', '36', 'P3/6', 'A4-03', 'A403'], label: 'P3-6 (36)' },
+      { level: 4, aliases: ['3-7', 'P3-7', 'P37', '37', 'P3/7', 'A4-04', 'A404'], label: 'P3-7 (37)' },
+      { level: 4, aliases: ['4-1', 'P4-1', 'P41', '41', 'P4/1', 'A4-05', 'A405'], label: 'P4-1 (41)' },
+      { level: 4, aliases: ['4-2', 'P4-2', 'P42', '42', 'P4/2', 'A4-06', 'A406'], label: 'P4-2 (42)' },
+      { level: 4, aliases: ['4-3', 'P4-3', 'P43', '43', 'P4/3', 'B4-01', 'B401'], label: 'P4-3 (43)' },
+      { level: 4, aliases: ['4-4', 'P4-4', 'P44', '44', 'P4/4', 'B4-02', 'B402'], label: 'P4-4 (44)' },
+      { level: 4, aliases: ['4-5', 'P4-5', 'P45', '45', 'P4/5', 'B4-03', 'B403'], label: 'P4-5 (45)' },
+      { level: 4, aliases: ['4-6', 'P4-6', 'P46', '46', 'P4/6', 'B4-04', 'B404'], label: 'P4-6 (46)' },
+      { level: 4, aliases: ['4-7', 'P4-7', 'P47', '47', 'P4/7', 'B4-05', 'B405'], label: 'P4-7 (47)' },
+      { level: 4, aliases: ['PAL Rm 1', 'C4-01', 'C401'], label: 'PAL Rm 1 (C4-01)' },
+      { level: 4, aliases: ['PAL Rm 2', 'C4-02', 'C402'], label: 'PAL Rm 2 (C4-02)' },
+      { level: 4, aliases: ['Teaching Lab', 'C4-03', 'C403'], label: 'Teaching Lab (C4-03)' },
+      { level: 4, aliases: ['Observer Rm', 'C4-04', 'C404'], label: 'Observer Rm (C4-04)' },
+
+      // Level 5
+      { level: 5, aliases: ['5-1', 'P5-1', 'P51', '51', 'P5/1', 'C5-05', 'C505'], label: 'P5-1 (51)' },
+      { level: 5, aliases: ['5-2', 'P5-2', 'P52', '52', 'P5/2', 'C5-06', 'C506'], label: 'P5-2 (52)' },
+      { level: 5, aliases: ['5-3', 'P5-3', 'P53', '53', 'P5/3', 'B5-01', 'B501'], label: 'P5-3 (53)' },
+      { level: 5, aliases: ['5-4', 'P5-4', 'P54', '54', 'P5/4', 'B5-02', 'B502'], label: 'P5-4 (54)' },
+      { level: 5, aliases: ['5-5', 'P5-5', 'P55', '55', 'P5/5', 'B5-03', 'B503'], label: 'P5-5 (55)' },
+      { level: 5, aliases: ['5-6', 'P5-6', 'P56', '56', 'P5/6', 'B5-04', 'B504'], label: 'P5-6 (56)' },
+      { level: 5, aliases: ['5-7', 'P5-7', 'P57', '57', 'P5/7', 'B5-05', 'B505'], label: 'P5-7 (57)' },
+      { level: 5, aliases: ['MTL Rm 1', 'MTL 1', 'C5-01', 'C501'], label: 'MTL Rm 1 (C5-01)' },
+      { level: 5, aliases: ['MTL Rm 2', 'MTL 2', 'C5-02', 'C502'], label: 'MTL Rm 2 (C5-02)' },
+      { level: 5, aliases: ['MTL Rm 3', 'MTL 3', 'C5-03', 'C503'], label: 'MTL Rm 3 (C5-03)' },
+      { level: 5, aliases: ['MTL Rm 4', 'MTL 4', 'C5-04', 'C504'], label: 'MTL Rm 4 (C5-04)' },
+      { level: 5, aliases: ['Science Rm 1', 'Science Lab 1', 'Sci Lab 1', 'C5-08', 'C508'], label: 'Science Rm 1 (C5-08)' },
+      { level: 5, aliases: ['Science Rm 2', 'Science Lab 2', 'Sci Lab 2', 'C5-07', 'C507'], label: 'Science Rm 2 (C5-07)' },
+
+      // Level 6
+      { level: 6, aliases: ['6-1', 'P6-1', 'P61', '61', 'P6/1', 'B6-01', 'B601'], label: 'P6-1 (61)' },
+      { level: 6, aliases: ['6-2', 'P6-2', 'P62', '62', 'P6/2', 'C6-06', 'C606'], label: 'P6-2 (62)' },
+      { level: 6, aliases: ['6-3', 'P6-3', 'P63', '63', 'P6/3', 'C6-05', 'C605'], label: 'P6-3 (63)' },
+      { level: 6, aliases: ['6-4', 'P6-4', 'P64', '64', 'P6/4', 'C6-04', 'C604'], label: 'P6-4 (64)' },
+      { level: 6, aliases: ['6-5', 'P6-5', 'P65', '65', 'P6/5', 'C6-03', 'C603'], label: 'P6-5 (65)' },
+      { level: 6, aliases: ['6-6', 'P6-6', 'P66', '66', 'P6/6', 'C6-02', 'C602'], label: 'P6-6 (66)' },
+      { level: 6, aliases: ['6-7', 'P6-7', 'P67', '67', 'P6/7', 'C6-01', 'C601'], label: 'P6-7 (67)' },
+      { level: 6, aliases: ['P6PO', 'B6-02', 'B602'], label: 'P6PO (B6-02)' },
+      { level: 6, aliases: ['P6FDN', 'B6-03', 'B603'], label: 'P6FDN (B6-03)' },
+      { level: 6, aliases: ['LSP/LSM 1', 'LSP 1', 'LSM 1', 'B6-04', 'B604'], label: 'LSP/LSM 1 (B6-04)' },
+      { level: 6, aliases: ['LSP/LSM 2', 'LSP 2', 'LSM 2', 'B6-05', 'B605'], label: 'LSP/LSM 2 (B6-05)' },
+      { level: 6, aliases: ['Modular CL Rm 1', 'B6-07', 'B607'], label: 'Modular CL Rm 1 (B6-07)' },
+      { level: 6, aliases: ['Modular CL Rm 2', 'B6-06', 'B606'], label: 'Modular CL Rm 2 (B6-06)' }
+    ];
+
+    let activeRoomSpec = JSON.parse(JSON.stringify(DEFAULT_ROOM_MAP_SPEC));
+    let roomLookupMap = new Map();
+
+    function normalizeKey(str) {
+      return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function buildRoomLookupMap(specList) {
+      const map = new Map();
+      specList.forEach(item => {
+        item.aliases.forEach(alias => {
+          const k = normalizeKey(alias);
+          if (k) {
+            map.set(k, { level: item.level, label: item.label });
+          }
+        });
+      });
+      return map;
+    }
+
+    // Initialize room map from localStorage if user uploaded custom layout previously
+    function initRoomDatabase() {
+      try {
+        const saved = localStorage.getItem('school_cart_layout_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            activeRoomSpec = parsed;
+            roomLookupMap = buildRoomLookupMap(activeRoomSpec);
+            updateLayoutUI(true);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not read saved layout from localStorage:', e);
+      }
+      activeRoomSpec = JSON.parse(JSON.stringify(DEFAULT_ROOM_MAP_SPEC));
+      roomLookupMap = buildRoomLookupMap(activeRoomSpec);
+      updateLayoutUI(false);
+    }
+
+    function updateLayoutUI(isCustom) {
+      const badge = document.getElementById('layout-status-badge');
+      const resetBtn = document.getElementById('reset-layout-btn');
+      if (isCustom) {
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-blue-600"></span> Custom School Layout Saved (${activeRoomSpec.length} rooms)`;
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200';
+        resetBtn.classList.remove('hidden');
+      } else {
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Default 6-Level School Layout Active`;
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+        resetBtn.classList.add('hidden');
+      }
+    }
+
+    function resetDefaultLayout() {
+      try {
+        localStorage.removeItem('school_cart_layout_v1');
+      } catch (e) {}
+      initRoomDatabase();
+      if (currentRawRows.length > 0) {
+        processBookingRows(currentRawRows, currentFileLabel, currentIsDemo);
+      }
+      showToast('Reverted to default 6-level school layout.', 'info');
+    }
+
+    /* ==========================================================================
+       2. SAMPLE BOOKING DATA (THURSDAY, 22 OCTOBER 2026)
+       ========================================================================== */
+    const SAMPLE_BOOKINGS_RAW = [
+      { Resources: 'Computer Lab 2', Timeslots: 'Period 10-Period 12 (12:00-13:30)', Purpose: '26', Remarks: '', 'Booked For': 'Teacher A', 'Booked By': 'Teacher A' },
+      { Resources: 'Computer Lab 3', Timeslots: 'Period 1-Period 3 (07:30-09:00)', Purpose: '21', Remarks: '', 'Booked For': 'Teacher B', 'Booked By': 'Teacher B' },
+      { Resources: 'Computer Lab 3', Timeslots: 'Period 7-Period 9 (10:30-12:00)', Purpose: '29', Remarks: '', 'Booked For': 'Teacher C', 'Booked By': 'Teacher C' },
+      { Resources: 'Computer Lab 3', Timeslots: 'Period 10-Period 12 (12:00-13:30)', Purpose: '23', Remarks: '', 'Booked For': 'Teacher D', 'Booked By': 'Teacher D' },
+
+      // iPad Cart 1
+      { Resources: 'iPad Cart 1 (41)', Timeslots: 'Period 1-Period 2 (07:30-08:30)', Purpose: '66', Remarks: '', 'Booked For': 'Yeo Chin Choo Wendy', 'Booked By': 'Yeo Chin Choo Wendy' },
+      { Resources: 'iPad Cart 1 (41)', Timeslots: 'Period 3 (08:30-09:00)', Purpose: '66', Remarks: '', 'Booked For': 'Khoo Wenzhong', 'Booked By': 'Khoo Wenzhong' },
+      { Resources: 'iPad Cart 1 (41)', Timeslots: 'Period 5 (09:30-10:00)', Purpose: '64', Remarks: '', 'Booked For': 'Muhammad Zulkifli Bin Md Idries', 'Booked By': 'Muhammad Zulkifli Bin Md Idries' },
+      { Resources: 'iPad Cart 1 (41)', Timeslots: 'Period 7-Period 8 (10:30-11:30)', Purpose: '43', Remarks: '', 'Booked For': 'Gan Ching Ching', 'Booked By': 'Gan Ching Ching' },
+      { Resources: 'iPad Cart 1 (41)', Timeslots: 'Period 12 (13:00-13:30)', Purpose: '11', Remarks: '', 'Booked For': 'Li Ling', 'Booked By': 'Li Ling' },
+
+      // iPad Cart 2
+      { Resources: 'iPad Cart 2 (41) Keyboard', Timeslots: 'Period 2-Period 3 (08:00-09:00)', Purpose: '61', Remarks: '', 'Booked For': 'Teo-Zhang Juan Juan', 'Booked By': 'Teo-Zhang Juan Juan' },
+      { Resources: 'iPad Cart 2 (41) Keyboard', Timeslots: 'Period 4-Period 5 (09:00-10:00)', Purpose: '61', Remarks: '', 'Booked For': 'Lin Shiying Diana', 'Booked By': 'Chia Zhao Yan' },
+      { Resources: 'iPad Cart 2 (41) Keyboard', Timeslots: 'Period 6-Period 7 (10:00-11:00)', Purpose: '66', Remarks: '', 'Booked For': 'Chen Zhirong', 'Booked By': 'Chen Zhirong' },
+      { Resources: 'iPad Cart 2 (41) Keyboard', Timeslots: 'Period 11-Period 12 (12:30-13:30)', Purpose: '44', Remarks: '', 'Booked For': 'Ng Chun Hui', 'Booked By': 'Ng Chun Hui' },
+
+      // iPad Cart 3 (Multi-slot combined row test case)
+      { Resources: 'iPad Cart 3 (41)', Timeslots: 'Period 1-Period 10 (07:30-12:30)', Purpose: '', Remarks: '0730-0830 32; 0830- 0930 37; 1130-1230 45', 'Booked For': 'Lee Pei Sze', 'Booked By': 'Lee Pei Sze' },
+      { Resources: 'iPad Cart 3 (41)', Timeslots: 'Period 5-Period 7 (09:30-11:00)', Purpose: '67', Remarks: '', 'Booked For': 'Chong Chui Mei Penny', 'Booked By': 'Chong Chui Mei Penny' },
+
+      // iPad Cart 4
+      { Resources: 'iPad Cart 4 (41)', Timeslots: 'Period 1-Period 2 (07:30-08:30)', Purpose: '57', Remarks: '', 'Booked For': 'Gan Ching Ching', 'Booked By': 'Gan Ching Ching' },
+      { Resources: 'iPad Cart 4 (41)', Timeslots: 'Period 3 (08:30-09:00)', Purpose: '54', Remarks: '', 'Booked For': 'Muhammad Zulkifli Bin Md Idries', 'Booked By': 'Muhammad Zulkifli Bin Md Idries' },
+      { Resources: 'iPad Cart 4 (41)', Timeslots: 'Period 4-Period 5 (09:00-10:00)', Purpose: '43', Remarks: '', 'Booked For': 'Jaysern Lee Teck Chuang', 'Booked By': 'Jaysern Lee Teck Chuang' },
+      { Resources: 'iPad Cart 4 (41)', Timeslots: 'Period 9-Period 12 (11:30-13:30)', Purpose: '65', Remarks: '', 'Booked For': 'Ng Ling Er', 'Booked By': 'Ng Ling Er' },
+
+      // iPad Cart 5 (A) -> cartA
+      { Resources: 'iPad Cart 5 (A) (41)', Timeslots: 'Period 2 (08:00-08:30)', Purpose: '53', Remarks: '', 'Booked For': 'Kooh Yong Tse', 'Booked By': 'Kooh Yong Tse' },
+      { Resources: 'iPad Cart 5 (A) (41)', Timeslots: 'Period 3-Period 4 (08:30-09:30)', Purpose: '33', Remarks: '', 'Booked For': 'Tan Chun Yin', 'Booked By': 'Tan Chun Yin' },
+      { Resources: 'iPad Cart 5 (A) (41)', Timeslots: 'Period 5-Period 9 (09:30-12:00)', Purpose: '27', Remarks: '', 'Booked For': 'Tan Hui Xian', 'Booked By': 'Tan Hui Xian' },
+      { Resources: 'iPad Cart 5 (A) (41)', Timeslots: 'Period 11-Period 12 (12:30-13:30)', Purpose: '52', Remarks: '', 'Booked For': 'Ang Yan Qing Clara', 'Booked By': 'Ang Yan Qing Clara' },
+
+      // iPad Cart 6 (M) -> cartM
+      { Resources: 'iPad Cart 6 (M) (41)', Timeslots: 'Period 1 (07:30-08:00)', Purpose: '64', Remarks: 'cannot change', 'Booked For': 'Chia Zhao Yan', 'Booked By': 'Chia Zhao Yan' },
+      { Resources: 'iPad Cart 6 (M) (41)', Timeslots: 'Period 4 (09:00-09:30)', Purpose: '65', Remarks: 'cannot change', 'Booked For': 'Chan Yin Ling', 'Booked By': 'Chia Zhao Yan' },
+      { Resources: 'iPad Cart 6 (M) (41)', Timeslots: 'Period 8-Period 10 (11:00-12:30)', Purpose: '37', Remarks: '', 'Booked For': 'Nuraisha Binte Mohamed Anis', 'Booked By': 'Chia Zhao Yan' },
+
+      // iPad Cart 7
+      { Resources: 'iPad Cart 7 (41)', Timeslots: 'Period 1-Period 2 (07:30-08:30)', Purpose: '33', Remarks: '', 'Booked For': 'Chew Siew Leng', 'Booked By': 'Chew Siew Leng' },
+      { Resources: 'iPad Cart 7 (41)', Timeslots: 'Period 3-Period 4 (08:30-09:30)', Purpose: '31', Remarks: '', 'Booked For': 'Tan Yan Shan', 'Booked By': 'Tan Yan Shan' },
+      { Resources: 'iPad Cart 7 (41)', Timeslots: 'Period 5-Period 6 (09:30-10:30)', Purpose: 'c501', Remarks: '', 'Booked For': 'Lim Eng Tsing Mrs Wong- Lim Eng Tsing', 'Booked By': 'Lim Eng Tsing Mrs Wong- Lim Eng Tsing' },
+      { Resources: 'iPad Cart 7 (41)', Timeslots: 'Period 7-Period 8 (10:30-11:30)', Purpose: '47', Remarks: '', 'Booked For': 'Marie Anne Foo Shi Hua', 'Booked By': 'Marie Anne Foo Shi Hua' },
+      { Resources: 'iPad Cart 7 (41)', Timeslots: 'Period 9-Period 12 (11:30-13:30)', Purpose: '35', Remarks: '', 'Booked For': 'Quah Li Zhen', 'Booked By': 'Chia Zhao Yan' },
+
+      // iPad Cart 8
+      { Resources: 'iPad Cart 8 (41)', Timeslots: 'Period 1-Period 12 (07:30-13:30)', Purpose: '63', Remarks: '', 'Booked For': 'Tan Chun Yin', 'Booked By': 'Tan Chun Yin' },
+
+      // Mobile Carts (Laptops)
+      { Resources: 'Mobile Cart 1A (20)', Timeslots: 'Period 1-Period 12 (07:30-13:30)', Purpose: '63', Remarks: '', 'Booked For': 'Tan Chun Yin', 'Booked By': 'Tan Chun Yin' },
+      { Resources: 'Mobile Cart 1B (20)', Timeslots: 'Period 8 (11:00-11:30)', Purpose: '53', Remarks: '', 'Booked For': 'Gauri Varsha Rai', 'Booked By': 'Gauri Varsha Rai' },
+      { Resources: 'Mobile Cart 2A (20)', Timeslots: 'Period 1 (07:30-08:00)', Purpose: '52', Remarks: '', 'Booked For': 'Gauri Varsha Rai', 'Booked By': 'Gauri Varsha Rai' },
+      { Resources: 'Mobile Cart 2A (20)Mobile cart 2B (20)', Timeslots: 'Period 2-Period 3 (08:00-09:00)', Purpose: '64', Remarks: '', 'Booked For': 'Lee Lay Hua', 'Booked By': 'Lee Lay Hua' },
+      { Resources: 'Mobile Cart 2A (20)Mobile cart 2B (20)', Timeslots: 'Period 9-Period 12 (11:30-13:30)', Purpose: '64', Remarks: '', 'Booked For': 'Lee Lay Hua', 'Booked By': 'Lee Lay Hua' },
+
+      // Other
+      { Resources: 'Events reminder', Timeslots: 'Period 1 (07:30-08:00)', Purpose: 'rehearsal 1230', Remarks: '', 'Booked For': 'Admin', 'Booked By': 'Admin' }
+    ];
+
+    /* ==========================================================================
+       3. STATE & GLOBAL VARIABLES
+       ========================================================================== */
+    let currentRawRows = [];
+    let currentFileLabel = 'all bookings today - thursday 22 october 2026.xlsx';
+    let currentIsDemo = true;
+    let processedState = {
+      bookings: [],
+      assumptions: [],
+      swaps: [],
+      instructions: [],
+      checklist: [],
+      formattedReport: '',
+      origJumps: 0,
+      optJumps: 0
+    };
+    let timetableMode = 'opt'; // 'opt' | 'orig'
+    let activeTab = 'timetable';
+    let hasManualEdits = false;
+    let activeModalBookingId = null;
+    let draggedBookingId = null;
+    let lmSuggestedCart = null;
+
+    const STANDARD_RESOURCES = [
+      'cart1', 'cart2', 'cart3', 'cart4', 'cart5', 'cart6', 'cart7', 'cart8',
+      'cart1A', 'cart1B', 'cart2A', 'cart2B',
+      'lab2', 'lab3'
+    ];
+
+    /* ==========================================================================
+       4. RESOURCE NAME STANDARDISATION & SORTING HELPERS
+       ========================================================================== */
+    function standardizeResourceList(rawResourceStr) {
+      const text = String(rawResourceStr || '').trim();
+      if (!text) return [{ name: 'Unknown', category: 'other', type: 'other' }];
+
+      const found = [];
+
+      // Check Computer Labs
+      const labMatches = [...text.matchAll(/computer\s*(?:lab|rm|room)\s*(\d+)/gi)];
+      if (labMatches.length > 0) {
+        labMatches.forEach(m => {
+          found.push({ name: `lab${m[1]}`, category: 'lab', type: 'lab' });
+        });
+      }
+
+      // Check iPad Carts (e.g. iPad Cart 5 (A) -> cart5, iPad Cart 6 (M) -> cart6)
+      const ipadMatches = [...text.matchAll(/ipad\s*cart\s*(\d+)(?:\s*\(([a-zA-Z])\))?/gi)];
+      if (ipadMatches.length > 0) {
+        ipadMatches.forEach(m => {
+          const num = m[1];
+          const letter = m[2] ? m[2].toUpperCase() : '';
+          let shortName = `cart${num}`;
+          if ((num === '5' && letter === 'A') || (num === '6' && letter === 'M')) {
+            shortName = `cart${num}`;
+          } else if (letter) {
+            shortName = `cart${num}${letter}`;
+          }
+          found.push({ name: shortName, category: 'ipad', type: 'ipad' });
+        });
+      }
+
+      // Check Mobile Carts (Laptops)
+      const mobileMatches = [...text.matchAll(/mobile\s*cart\s*(\d+[a-zA-Z]?)/gi)];
+      if (mobileMatches.length > 0) {
+        mobileMatches.forEach(m => {
+          const code = m[1].toUpperCase();
+          found.push({ name: `cart${code}`, category: 'laptop', type: 'laptop' });
+        });
+      }
+
+      // Check already shortened names if user pasted pre-shortened text
+      if (found.length === 0) {
+        if (/^lab\d+$/i.test(text)) {
+          found.push({ name: text.toLowerCase(), category: 'lab', type: 'lab' });
+        } else if (/^carta$/i.test(text)) {
+          found.push({ name: 'cart5', category: 'ipad', type: 'ipad' });
+        } else if (/^cartm$/i.test(text)) {
+          found.push({ name: 'cart6', category: 'ipad', type: 'ipad' });
+        } else if (/^cart\d+[a-z]$/i.test(text)) {
+          found.push({ name: 'cart' + text.slice(4).toUpperCase(), category: 'laptop', type: 'laptop' });
+        } else if (/^cart\d+$/i.test(text)) {
+          found.push({ name: 'cart' + text.slice(4), category: 'ipad', type: 'ipad' });
+        }
+      }
+
+      if (found.length === 0) {
+        return [{ name: text, category: 'other', type: 'other' }];
+      }
+      return found;
+    }
+
+    // Step 3 Sort Order: cart1..cart8 in ascending numerical order
+    function compareStep3ResourceOrder(a, b) {
+      const customOrder = ['cart1', 'cart2', 'cart3', 'cart4', 'cart5', 'cart6', 'cart7', 'cart8'];
+      const idxA = customOrder.indexOf(a);
+      const idxB = customOrder.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    }
+
+    // Output 1 Sort Order: cart1..cart8, then any other named carts alphabetically
+    function sortCartNamesDisplayOrder(names) {
+      const output1Order = ['cart1', 'cart2', 'cart3', 'cart4', 'cart5', 'cart6', 'cart7', 'cart8'];
+      return [...names].sort((a, b) => {
+        const isLabA = a.startsWith('lab');
+        const isLabB = b.startsWith('lab');
+        if (isLabA !== isLabB) return isLabA ? 1 : -1;
+        if (isLabA && isLabB) return a.localeCompare(b, undefined, { numeric: true });
+
+        const idxA = output1Order.indexOf(a);
+        const idxB = output1Order.indexOf(b);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+      });
+    }
+
+    /* ==========================================================================
+       5. TIME & CLASSROOM PARSING UTILITIES
+       ========================================================================== */
+    function timeStrToMinutes(hhmm) {
+      const clean = String(hhmm).replace(':', '').trim();
+      if (clean.length !== 4) return 0;
+      const h = parseInt(clean.slice(0, 2), 10);
+      const m = parseInt(clean.slice(2, 4), 10);
+      return h * 60 + m;
+    }
+
+    function minutesToHHMM(totalMins) {
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      return `${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}`;
+    }
+
+    function formatDisplayTime(hhmm) {
+      const clean = String(hhmm).replace(':', '').trim();
+      if (clean.length !== 4) return hhmm;
+      return `${clean.slice(0, 2)}:${clean.slice(2, 4)}`;
+    }
+
+    function extractTimeRanges(timeslotStr) {
+      const matches = [...String(timeslotStr || '').matchAll(/(\d{2}):?(\d{2})\s*-\s*(\d{2}):?(\d{2})/g)];
+      if (matches.length === 0) return [];
+      const intervals = matches.map(m => {
+        const startHHMM = `${m[1]}${m[2]}`;
+        const endHHMM = `${m[3]}${m[4]}`;
+        return {
+          startHHMM,
+          endHHMM,
+          startMin: timeStrToMinutes(startHHMM),
+          endMin: timeStrToMinutes(endHHMM)
+        };
+      }).sort((a, b) => a.startMin - b.startMin);
+
+      // Merge ONLY truly consecutive or overlapping intervals (e.g., 0730-0800 + 0800-0830 -> 0730-0830),
+      // while keeping discontinuous intervals (e.g., 0730-0830 and 1230-1330) as separate blocks!
+      const merged = [intervals[0]];
+      for (let i = 1; i < intervals.length; i++) {
+        const prev = merged[merged.length - 1];
+        const curr = intervals[i];
+        if (curr.startMin <= prev.endMin) {
+          if (curr.endMin > prev.endMin) {
+            prev.endMin = curr.endMin;
+            prev.endHHMM = curr.endHHMM;
+          }
+        } else {
+          merged.push(curr);
+        }
+      }
+      return merged;
+    }
+
+    function resolveRoomAndFloor(purposeStr, remarksStr) {
+      const combined = `${purposeStr || ''} ${remarksStr || ''}`.trim();
+      if (!combined) return { displayClass: '(no remarks)', level: null, matched: false, ambiguousNote: null };
+
+      // 1. Direct normalized lookup on tokens
+      const tokens = combined.split(/[\s,;()]+/).filter(Boolean);
+      for (const tok of tokens) {
+        const key = normalizeKey(tok);
+        if (roomLookupMap.has(key)) {
+          const hit = roomLookupMap.get(key);
+          return { displayClass: hit.label, level: hit.level, matched: true, ambiguousNote: null };
+        }
+      }
+
+      // 2. Full string normalized check (for multi-word names like "MTL Rm 1", "Science Lab 2")
+      const fullKey = normalizeKey(combined);
+      for (const [aliasKey, info] of roomLookupMap.entries()) {
+        if (aliasKey.length >= 3 && fullKey.includes(aliasKey)) {
+          return { displayClass: info.label, level: info.level, matched: true, ambiguousNote: null };
+        }
+      }
+
+      // 3. Fallback heuristic for pattern like P2-1 / 2-1 / B1-01
+      const classPattern = combined.match(/\bP?([1-6])[-\/]?([1-9])\b/i);
+      if (classPattern) {
+        const candidateKey = `${classPattern[1]}${classPattern[2]}`;
+        if (roomLookupMap.has(candidateKey)) {
+          const hit = roomLookupMap.get(candidateKey);
+          return {
+            displayClass: hit.label,
+            level: hit.level,
+            matched: true,
+            ambiguousNote: `Interpreted "${combined}" as ${hit.label} (Level ${hit.level}).`
+          };
+        }
+      }
+
+      return { displayClass: combined, level: null, matched: false, ambiguousNote: null };
+    }
+
+    function isBookingLocked(purposeStr, remarksStr) {
+      const combined = `${purposeStr || ''} ${remarksStr || ''}`.toLowerCase();
+      return /\b(art|music|cannot\s*change)\b/i.test(combined);
+    }
+
+    /* ==========================================================================
+       6. CORE PROCESSING & FLOOR-TRAVEL OPTIMISATION ENGINE
+       ========================================================================== */
+    function processBookingRows(rawRows, fileLabel, isDemo) {
+      currentRawRows = rawRows;
+      currentFileLabel = fileLabel;
+      currentIsDemo = isDemo;
+
+      const assumptions = [];
+      const parsedBookings = [];
+      let idCounter = 1;
+
+      rawRows.forEach(row => {
+        const rawRes = row.Resources || row.Resource || row.Cart || '';
+        const rawTime = row.Timeslots || row.Timeslot || row.Time || '';
+        const rawPurpose = row.Purpose || row.Class || row.Room || '';
+        const rawRemarks = row.Remarks || row.Notes || '';
+        const bookedFor = String(row['Booked For'] || row['Booked\u00a0For'] || row.Teacher || 'Unknown').trim();
+        const bookedBy = String(row['Booked By'] || row['Booked\u00a0By'] || bookedFor).trim();
+
+        if (!String(rawRes).trim() && !String(rawTime).trim()) return;
+
+        const standardizedList = standardizeResourceList(rawRes);
+        if (standardizedList.length > 1) {
+          assumptions.push(`Compound resource booking "${rawRes}" was split into separate schedules for ${standardizedList.map(x => x.name).join(' and ')}.`);
+        }
+
+        // Check for multi-slot semicolon breakdown inside Remarks (e.g., "0730-0830 32; 0830- 0930 37; 1130-1230 45")
+        const multiSlotParts = String(rawRemarks || '').split(';').map(s => s.trim()).filter(Boolean);
+        const parsedSubSlots = [];
+        multiSlotParts.forEach(part => {
+          const m = part.match(/^(\d{2}):?(\d{2})\s*-\s*(\d{2}):?(\d{2})\s+(.+)$/);
+          if (m) {
+            const sHHMM = `${m[1]}${m[2]}`;
+            const eHHMM = `${m[3]}${m[4]}`;
+            parsedSubSlots.push({
+              startHHMM: sHHMM,
+              endHHMM: eHHMM,
+              startMin: timeStrToMinutes(sHHMM),
+              endMin: timeStrToMinutes(eHHMM),
+              subRemark: m[5].trim()
+            });
+          }
+        });
+
+        standardizedList.forEach(resObj => {
+          if (parsedSubSlots.length > 0) {
+            assumptions.push(`Multi-slot booking on ${resObj.name} (${bookedFor}) was expanded into ${parsedSubSlots.length} individual time slots.`);
+            parsedSubSlots.forEach(sub => {
+              const roomInfo = resolveRoomAndFloor(rawPurpose, sub.subRemark);
+              const locked = isBookingLocked(rawPurpose, sub.subRemark);
+              if (resObj.category !== 'other' && !roomInfo.matched) {
+                assumptions.push(`Unmatched room "${sub.subRemark}" on ${resObj.name} (${sub.startHHMM}-${sub.endHHMM}) — floor unknown; excluded from floor-travel swaps.`);
+              }
+              if (roomInfo.ambiguousNote) assumptions.push(roomInfo.ambiguousNote);
+
+              parsedBookings.push({
+                id: `bk-${idCounter++}`,
+                origCart: resObj.name,
+                newCart: resObj.name,
+                category: resObj.category,
+                type: resObj.type,
+                startHHMM: sub.startHHMM,
+                endHHMM: sub.endHHMM,
+                startMin: sub.startMin,
+                endMin: sub.endMin,
+                remarksText: sub.subRemark || '(no remarks)',
+                displayClass: roomInfo.displayClass,
+                level: roomInfo.level,
+                bookedFor,
+                bookedBy,
+                locked,
+                isLastMinute: false
+              });
+            });
+          } else {
+            const timeRanges = extractTimeRanges(rawTime);
+            if (timeRanges.length === 0) return;
+
+            const remarksParts = [String(rawPurpose).trim(), String(rawRemarks).trim()].filter(Boolean);
+            const remarksText = remarksParts.length > 0 ? remarksParts.join(' ') : '(no remarks)';
+            const roomInfo = resolveRoomAndFloor(rawPurpose, rawRemarks);
+            const locked = isBookingLocked(rawPurpose, rawRemarks);
+
+            if (timeRanges.length > 1) {
+              assumptions.push(`Non-consecutive time slots on ${resObj.name} (${bookedFor}) were split into ${timeRanges.length} separate sessions (${timeRanges.map(t => `${t.startHHMM}-${t.endHHMM}`).join(', ')}).`);
+            }
+
+            timeRanges.forEach(tr => {
+              if (resObj.category !== 'other' && !roomInfo.matched) {
+                assumptions.push(`Unmatched room/remark "${remarksText}" on ${resObj.name} (${tr.startHHMM}-${tr.endHHMM}) — floor could not be determined.`);
+              } else if (resObj.category === 'other') {
+                assumptions.push(`Non-device entry "${resObj.name}" (${tr.startHHMM}-${tr.endHHMM}: ${remarksText}) categorized under Other and excluded from cart optimisation.`);
+              }
+              if (roomInfo.ambiguousNote) assumptions.push(roomInfo.ambiguousNote);
+
+              parsedBookings.push({
+                id: `bk-${idCounter++}`,
+                origCart: resObj.name,
+                newCart: resObj.name,
+                category: resObj.category,
+                type: resObj.type,
+                startHHMM: tr.startHHMM,
+                endHHMM: tr.endHHMM,
+                startMin: tr.startMin,
+                endMin: tr.endMin,
+                remarksText,
+                displayClass: roomInfo.displayClass,
+                level: roomInfo.level,
+                bookedFor,
+                bookedBy,
+                locked,
+                isLastMinute: false
+              });
+            });
+          }
+        });
+      });
+
+      // Step A: Sort chronologically
+      parsedBookings.sort((a, b) => a.startMin - b.startMin);
+
+      // Step B: Run Floor-Travel Minimisation across iPad carts only (Laptop carts do not shuffle)
+      ['ipad'].forEach(cartType => {
+        optimizeCartGroup(parsedBookings, cartType);
+      });
+
+      // Step C: Generate Outputs 1, 2, 3, 4 & Step 3 Report
+      hasManualEdits = false;
+      updateManualEditsUI();
+      recomputeDerivedOutputs(parsedBookings, [...new Set(assumptions)]);
+    }
+
+    function recomputeDerivedOutputs(bookingsList, assumptionsList = processedState.assumptions) {
+      const origJumps = calculateTotalFloorJumps(bookingsList, 'origCart');
+      const optJumps = calculateTotalFloorJumps(bookingsList, 'newCart');
+      const formattedReport = buildStep3FormattedReport(bookingsList);
+      const swaps = buildSwapsSummary(bookingsList);
+      const { instructions, checklist } = buildInstructionsAndChecklist(bookingsList);
+
+      processedState = {
+        bookings: bookingsList,
+        assumptions: assumptionsList,
+        swaps,
+        instructions,
+        checklist,
+        formattedReport,
+        origJumps,
+        optJumps
+      };
+
+      renderAllViews();
+    }
+
+    function updateManualEditsUI() {
+      const btn = document.getElementById('reset-manual-edits-btn');
+      if (!btn) return;
+      if (hasManualEdits) {
+        btn.classList.remove('hidden');
+      } else {
+        btn.classList.add('hidden');
+      }
+    }
+
+    function rerunAutoOptimiser() {
+      const bookings = processedState.bookings;
+      if (!bookings || bookings.length === 0) return;
+
+      // Reset unlocked iPad bookings back to their original cart before running optimiser
+      bookings.forEach(b => {
+        if (!b.locked && b.type === 'ipad') {
+          b.newCart = b.origCart;
+        }
+      });
+
+      ['ipad'].forEach(cartType => {
+        optimizeCartGroup(bookings, cartType);
+      });
+
+      hasManualEdits = false;
+      updateManualEditsUI();
+      recomputeDerivedOutputs(bookings);
+      showToast('Re-ran floor-travel auto-optimiser on all unlocked bookings.', 'success');
+    }
+
+    function resetManualEdits() {
+      if (currentRawRows.length > 0) {
+        processBookingRows(currentRawRows, currentFileLabel, currentIsDemo);
+        showToast('Reset all manual edits and restored uploaded schedule.', 'info');
+      }
+    }
+
+    // Calculate total absolute floor transitions across all carts
+    function calculateTotalFloorJumps(bookings, cartField) {
+      const byCart = new Map();
+      bookings.forEach(b => {
+        if (b.type !== 'ipad' || b.level === null) return;
+        const c = b[cartField];
+        if (!byCart.has(c)) byCart.set(c, []);
+        byCart.get(c).push(b);
+      });
+
+      let totalJumps = 0;
+      byCart.forEach(list => {
+        list.sort((a, b) => a.startMin - b.startMin);
+        for (let i = 1; i < list.length; i++) {
+          totalJumps += Math.abs(list[i].level - list[i - 1].level);
+        }
+      });
+      return totalJumps;
+    }
+
+    // Iterative Greedy + Pairwise Swap Floor-Travel Minimiser
+    function optimizeCartGroup(allBookings, cartType) {
+      const groupBookings = allBookings.filter(b => b.type === cartType && b.level !== null);
+      if (groupBookings.length === 0) return;
+
+      const carts = sortCartNamesDisplayOrder([...new Set(groupBookings.map(b => b.newCart))]);
+
+      function hasTimeConflict(cartName, targetBooking, ignoreIds = []) {
+        return groupBookings.some(other =>
+          other.newCart === cartName &&
+          !ignoreIds.includes(other.id) &&
+          targetBooking.startMin < other.endMin &&
+          targetBooking.endMin > other.startMin
+        );
+      }
+
+      function computeCartTravelCost(cartName) {
+        const list = groupBookings
+          .filter(b => b.newCart === cartName)
+          .sort((a, b) => a.startMin - b.startMin);
+        let cost = 0;
+        for (let i = 1; i < list.length; i++) {
+          cost += Math.abs(list[i].level - list[i - 1].level);
+        }
+        return cost;
+      }
+
+      // Run multiple passes until convergence
+      let improved = true;
+      let passes = 0;
+      while (improved && passes < 12) {
+        improved = false;
+        passes++;
+
+        // Pass Type 1: Direct Reassignment to a free cart with lower overall floor jumps
+        const sortedChron = [...groupBookings].sort((a, b) => a.startMin - b.startMin);
+        for (const booking of sortedChron) {
+          if (booking.locked) continue;
+          const currentCart = booking.newCart;
+          const currentCost = computeCartTravelCost(currentCart);
+
+          let bestCart = currentCart;
+          let bestDelta = 0; // Negative delta means fewer floor jumps
+
+          for (const candidateCart of carts) {
+            if (candidateCart === currentCart) continue;
+            if (hasTimeConflict(candidateCart, booking)) continue;
+
+            const prevCandCost = computeCartTravelCost(candidateCart);
+            booking.newCart = candidateCart;
+            const newCurrCost = computeCartTravelCost(currentCart);
+            const newCandCost = computeCartTravelCost(candidateCart);
+            booking.newCart = currentCart;
+
+            const delta = (newCurrCost + newCandCost) - (currentCost + prevCandCost);
+            if (delta < bestDelta) {
+              bestDelta = delta;
+              bestCart = candidateCart;
+            }
+          }
+
+          if (bestCart !== currentCart) {
+            booking.newCart = bestCart;
+            improved = true;
+          }
+        }
+
+        // Pass Type 2: Pairwise Swap between two unlocked bookings on different carts
+        for (let i = 0; i < sortedChron.length; i++) {
+          const b1 = sortedChron[i];
+          if (b1.locked) continue;
+          for (let j = i + 1; j < sortedChron.length; j++) {
+            const b2 = sortedChron[j];
+            if (b2.locked || b1.newCart === b2.newCart) continue;
+
+            const c1 = b1.newCart;
+            const c2 = b2.newCart;
+
+            if (hasTimeConflict(c2, b1, [b2.id]) || hasTimeConflict(c1, b2, [b1.id])) continue;
+
+            const beforeCost = computeCartTravelCost(c1) + computeCartTravelCost(c2);
+            b1.newCart = c2;
+            b2.newCart = c1;
+            const afterCost = computeCartTravelCost(c1) + computeCartTravelCost(c2);
+
+            if (afterCost < beforeCost) {
+              improved = true;
+            } else {
+              b1.newCart = c1;
+              b2.newCart = c2;
+            }
+          }
+        }
+      }
+    }
+
+    /* ==========================================================================
+       7. OUTPUT GENERATORS (STEP 3 & STEP 5 OUTPUTS 1–4)
+       ========================================================================== */
+    function buildStep3FormattedReport(bookings) {
+      const sections = [
+        { title: 'Computer Labs', cat: 'lab' },
+        { title: 'iPad/Tablet Carts', cat: 'ipad' },
+        { title: 'Mobile Carts (Laptops)', cat: 'laptop' },
+        { title: 'Other', cat: 'other' }
+      ];
+
+      const lines = [];
+      sections.forEach(sec => {
+        lines.push(`**${sec.title}**`);
+        const items = bookings.filter(b => b.category === sec.cat);
+        if (items.length === 0) {
+          lines.push('(none)');
+          lines.push('');
+          return;
+        }
+
+        // Group by original resource
+        const byRes = new Map();
+        items.forEach(b => {
+          if (!byRes.has(b.origCart)) byRes.set(b.origCart, []);
+          byRes.get(b.origCart).push(b);
+        });
+
+        const sortedResNames = [...byRes.keys()].sort(compareStep3ResourceOrder);
+        sortedResNames.forEach((resName, idx) => {
+          const resBookings = byRes.get(resName).sort((a, b) => a.startMin - b.startMin);
+          resBookings.forEach(b => {
+            const bookedBySuffix =
+              b.bookedBy && b.bookedBy.toLowerCase() !== b.bookedFor.toLowerCase()
+                ? ` (booked by ${b.bookedBy})`
+                : '';
+            const cleanRemarks = b.remarksText.replace(/,/g, '');
+            lines.push(`${b.startHHMM}-${b.endHHMM} ${cleanRemarks} ${resName}${bookedBySuffix}`);
+          });
+          if (idx < sortedResNames.length - 1) {
+            lines.push('');
+          }
+        });
+        lines.push('');
+      });
+
+      return lines.join('\n').trim();
+    }
+
+    function buildSwapsSummary(bookings) {
+      return bookings
+        .filter(b => b.origCart !== b.newCart)
+        .sort((a, b) => a.startMin - b.startMin || a.origCart.localeCompare(b.origCart))
+        .map(b => ({
+          origCart: b.origCart,
+          timeSlot: `${b.startHHMM}-${b.endHHMM}`,
+          classLabel: b.displayClass,
+          level: b.level,
+          reassignedTo: b.newCart,
+          teacher: b.bookedFor
+        }));
+    }
+
+    function buildInstructionsAndChecklist(bookings) {
+      const cartBookings = bookings.filter(b => b.category === 'ipad' || b.category === 'laptop');
+      const allCartNames = sortCartNamesDisplayOrder([...new Set(cartBookings.map(b => b.newCart))]);
+
+      const instructions = [];
+      const checklist = [];
+
+      allCartNames.forEach(cart => {
+        const seq = cartBookings
+          .filter(b => b.newCart === cart)
+          .sort((a, b) => a.startMin - b.startMin);
+
+        if (seq.length === 0) return;
+
+        // Check if first booking was reassigned from another cart before day start
+        const first = seq[0];
+        if (first.origCart !== cart && first.startMin <= 8 * 60) {
+          checklist.push({
+            id: `chk-init-${cart}`,
+            sortMin: first.startMin - 15,
+            action: `Initial Deployment (L${first.level ?? '?'})`,
+            who: 'Admin / Tech Support',
+            when: `Before ${first.startHHMM}`,
+            details: `Send ${cart} (instead of ${first.origCart}) directly to ${first.displayClass} (Level ${first.level ?? '?'}) for ${first.startHHMM}-${first.endHHMM}.`
+          });
+        }
+
+        // Check inter-floor movement across the day
+        let hasFloorMove = false;
+        const stepDescriptions = [];
+        stepDescriptions.push(`Starts on Level ${first.level ?? '?'} for ${first.displayClass} (${first.startHHMM}-${first.endHHMM}).`);
+
+        for (let i = 1; i < seq.length; i++) {
+          const prev = seq[i - 1];
+          const curr = seq[i];
+
+          if (prev.level !== null && curr.level !== null && prev.level !== curr.level) {
+            hasFloorMove = true;
+            const diff = Math.abs(curr.level - prev.level);
+            const direction = curr.level > prev.level ? 'up' : 'down';
+            const dirLabel = curr.level > prev.level ? 'Move Up' : 'Move Down';
+            const floorWord = diff === 1 ? '1 floor' : `${diff} floors`;
+
+            stepDescriptions.push(`At ${prev.endHHMM}, move ${cart} ${direction} ${floorWord} to Level ${curr.level} for ${curr.displayClass} (${curr.startHHMM}-${curr.endHHMM}).`);
+
+            checklist.push({
+              id: `chk-${cart}-${i}`,
+              sortMin: prev.endMin,
+              action: `${dirLabel} (L${prev.level} → L${curr.level})`,
+              who: diff >= 2 ? 'Admin / Tech Support' : 'Admin / Teacher',
+              when: prev.endHHMM === curr.startHHMM ? prev.endHHMM : `${prev.endHHMM}–${curr.startHHMM}`,
+              details: `Move ${cart} from ${prev.displayClass} (Level ${prev.level}) ${direction} to ${curr.displayClass} (Level ${curr.level}) for ${curr.startHHMM}-${curr.endHHMM}.`
+            });
+          } else {
+            stepDescriptions.push(`Remains on Level ${curr.level ?? '?'} for ${curr.displayClass} (${curr.startHHMM}-${curr.endHHMM}).`);
+            if (curr.origCart !== cart) {
+              checklist.push({
+                id: `chk-same-${cart}-${i}`,
+                sortMin: curr.startMin,
+                action: `Same-Floor Handover (L${curr.level ?? '?'})`,
+                who: 'Admin / Teacher',
+                when: curr.startHHMM,
+                details: `Keep ${cart} on Level ${curr.level ?? '?'} for ${curr.displayClass} (${curr.startHHMM}-${curr.endHHMM}, reassigned from ${curr.origCart}).`
+              });
+            }
+          }
+        }
+
+        if (!hasFloorMove && seq.length === 1 && first.origCart === cart) {
+          instructions.push({
+            cart,
+            moved: false,
+            text: `Remains on Level ${first.level ?? '?'} (${first.displayClass}) from ${first.startHHMM}-${first.endHHMM}; ${cart} requires no movement today.`
+          });
+        } else if (!hasFloorMove) {
+          instructions.push({
+            cart,
+            moved: false,
+            text: `${stepDescriptions.join(' ')} No inter-floor travel required for ${cart} today.`
+          });
+        } else {
+          instructions.push({
+            cart,
+            moved: true,
+            text: stepDescriptions.join(' ')
+          });
+        }
+      });
+
+      checklist.sort((a, b) => a.sortMin - b.sortMin);
+      return { instructions, checklist };
+    }
+
+    /* ==========================================================================
+       8. UI RENDERING FUNCTIONS
+       ========================================================================== */
+    function getLevelBadgeClasses(level) {
+      switch (level) {
+        case 1: return 'bg-cyan-600 text-white';
+        case 2: return 'bg-teal-600 text-white';
+        case 3: return 'bg-blue-600 text-white';
+        case 4: return 'bg-violet-600 text-white';
+        case 5: return 'bg-amber-600 text-white';
+        case 6: return 'bg-rose-600 text-white';
+        default: return 'bg-slate-500 text-white';
+      }
+    }
+
+    function renderAllViews() {
+      updateKPIs();
+      renderAssumptionsPanel();
+      renderTimetable();
+      renderAdminInstructions();
+      renderFullSchedulesByCart();
+      document.getElementById('formatted-report-text').value = processedState.formattedReport;
+    }
+
+    function updateKPIs() {
+      const { bookings, origJumps, optJumps, swaps } = processedState;
+      const activeCarts = new Set(bookings.filter(b => b.category !== 'other').map(b => b.newCart));
+      const lockedCount = bookings.filter(b => b.locked).length;
+      const unmatchedCount = bookings.filter(b => b.category !== 'other' && b.level === null).length;
+
+      document.getElementById('kpi-total').textContent = bookings.length;
+      document.getElementById('kpi-carts-count').textContent = `${activeCarts.size} active resources`;
+
+      const saved = Math.max(0, origJumps - optJumps);
+      document.getElementById('kpi-jumps-saved').textContent = saved;
+      document.getElementById('kpi-jumps-detail').textContent = `${origJumps} → ${optJumps} floors`;
+
+      document.getElementById('kpi-swaps').textContent = swaps.length;
+      document.getElementById('kpi-locked-unmatched').textContent = `${lockedCount} / ${unmatchedCount}`;
+    }
+
+    function renderAssumptionsPanel() {
+      const panel = document.getElementById('assumptions-panel');
+      const list = document.getElementById('assumptions-list');
+      if (processedState.assumptions.length === 0) {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+      list.innerHTML = processedState.assumptions
+        .map(item => `<li>${escapeHtml(item)}</li>`)
+        .join('');
+    }
+
+    function renderTimetable() {
+      const grid = document.getElementById('timetable-grid');
+      const bookings = processedState.bookings.filter(b => b.category !== 'other');
+
+      if (bookings.length === 0) {
+        grid.innerHTML = `<div class="p-8 text-center text-sm text-slate-500">No cart or lab bookings found in the current schedule.</div>`;
+        return;
+      }
+
+      // Determine dynamic time range (default 07:30 to 13:30 in 30-min intervals, expanding if needed)
+      let minStart = 7 * 60 + 30;
+      let maxEnd = 13 * 60 + 30;
+      bookings.forEach(b => {
+        if (b.startMin < minStart) minStart = Math.floor(b.startMin / 30) * 30;
+        if (b.endMin > maxEnd) maxEnd = Math.ceil(b.endMin / 30) * 30;
+      });
+
+      const slots = [];
+      for (let t = minStart; t < maxEnd; t += 30) {
+        slots.push(t);
+      }
+
+      const cartField = timetableMode === 'opt' ? 'newCart' : 'origCart';
+      const allCartNames = sortCartNamesDisplayOrder([
+        ...new Set([...STANDARD_RESOURCES, ...bookings.map(b => b[cartField])])
+      ]);
+
+      // Build CSS Grid template with generous column width (minmax(106px, 1fr)) so "Period 10 / 1200-1230" never truncates
+      const colTemplate = `104px repeat(${slots.length}, minmax(106px, 1fr))`;
+      let html = `<div style="display:grid; grid-template-columns:${colTemplate};">`;
+
+      // Header Row with full Period N + HHMM-HHMM on two lines
+      html += `<div class="sticky left-0 z-20 bg-slate-100 border-b border-r-2 border-slate-300 px-2 py-2.5 text-xs font-extrabold text-slate-700 flex items-center justify-center">Resource</div>`;
+      slots.forEach((slotMin, idx) => {
+        const startHHMM = minutesToHHMM(slotMin);
+        const endHHMM = minutesToHHMM(slotMin + 30);
+        html += `<div class="bg-slate-100 border-b border-r border-slate-200 px-1.5 py-2 text-center select-none">
+          <div class="text-xs font-bold text-slate-800 whitespace-nowrap">Period ${idx + 1}</div>
+          <div class="text-[11px] text-slate-600 font-mono whitespace-nowrap mt-0.5">${startHHMM}-${endHHMM}</div>
+        </div>`;
+      });
+
+      // Resource Rows
+      allCartNames.forEach((cartName, rIdx) => {
+        const rowNum = rIdx + 2;
+        const isLab = cartName.startsWith('lab');
+        const labelBg = isLab ? 'bg-indigo-50/70 text-indigo-900' : 'bg-slate-50 text-slate-800';
+
+        html += `<div style="grid-row:${rowNum}; grid-column:1;" class="sticky left-0 z-10 ${labelBg} border-b border-r-2 border-slate-300 px-2 py-3 text-xs font-bold flex items-center justify-center select-none">
+          ${escapeHtml(cartName)}
+        </div>`;
+
+        for (let c = 0; c < slots.length; c++) {
+          const slotStartMin = slots[c];
+          html += `<div
+            style="grid-row:${rowNum}; grid-column:${c + 2};"
+            data-cart="${escapeHtml(cartName)}"
+            data-slot-min="${slotStartMin}"
+            data-max-end="${maxEnd}"
+            ondragover="handleCellDragOver(event)"
+            ondragleave="handleCellDragLeave(event)"
+            ondrop="handleCellDrop(event)"
+            class="drop-cell border-b border-r border-slate-100 min-h-[62px] transition-colors"
+          ></div>`;
+        }
+
+        const rowBookings = bookings.filter(b => b[cartField] === cartName);
+        rowBookings.forEach(b => {
+          const startIdx = Math.max(0, Math.floor((b.startMin - minStart) / 30));
+          const spanCols = Math.max(1, Math.ceil((b.endMin - b.startMin) / 30));
+          const levelClass = getLevelBadgeClasses(b.level);
+          const isSwapped = b.origCart !== b.newCart;
+          const swapBorder = isSwapped ? 'ring-2 ring-amber-300 ring-offset-1 border-2 border-dashed border-amber-200' : '';
+          const lockIcon = b.locked ? '🔒 ' : '';
+          const newTag = b.isLastMinute ? `<span class="ml-1 px-1 py-0.2 rounded bg-white/25 text-[9px] font-extrabold uppercase tracking-wider">NEW</span>` : '';
+          const lvlLabel = b.level ? `L${b.level}` : 'L?';
+          const dragCursor = b.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing';
+
+          html += `
+            <div
+              role="button"
+              tabindex="0"
+              draggable="true"
+              ondragstart="handleBlockDragStart(event, '${b.id}')"
+              ondragend="handleBlockDragEnd(event)"
+              onclick="openBookingModal('${b.id}')"
+              onkeydown="if(event.key==='Enter'||event.key===' '){openBookingModal('${b.id}');}"
+              style="grid-row:${rowNum}; grid-column:${startIdx + 2} / span ${spanCols};"
+              class="booking-block m-1 p-1.5 rounded-lg ${levelClass} ${swapBorder} ${dragCursor} text-left shadow-xs hover:brightness-110 transition-all overflow-hidden flex flex-col justify-center z-1 select-none"
+              title="${escapeHtml(b.displayClass)} (${lvlLabel}) | ${escapeHtml(b.bookedFor)} | ${b.origCart} → ${b.newCart}${b.locked ? ' [LOCKED]' : ' [Drag to move]'}"
+            >
+              <div class="text-[11px] font-bold leading-tight truncate flex items-center">
+                <span class="truncate">${lockIcon}${escapeHtml(b.displayClass)} <span class="opacity-90 font-normal">(${lvlLabel})</span></span>
+                ${newTag}
+              </div>
+              <div class="text-[10px] opacity-90 truncate mt-0.5">${escapeHtml(b.bookedFor)}</div>
+            </div>
+          `;
+        });
+      });
+
+      html += `</div>`;
+      grid.innerHTML = html;
+    }
+
+    /* ==========================================================================
+       8B. DRAG-AND-DROP REPOSITIONING HANDLERS
+       ========================================================================== */
+    function getResourceTypeFromName(cartName) {
+      const lower = String(cartName || '').toLowerCase();
+      if (lower.startsWith('lab')) return 'lab';
+      if (/^cart\d+[a-z]$/i.test(lower)) return 'laptop';
+      if (lower.startsWith('cart')) return 'ipad';
+      return 'other';
+    }
+
+    function evaluateDropValidity(booking, targetCart, targetStartMin, maxEndMin) {
+      if (!booking) return { valid: false, reason: 'No booking selected.' };
+      if (booking.locked) {
+        return { valid: false, reason: 'This booking is locked (🔒) and cannot be moved unless unlocked first.' };
+      }
+
+      const targetType = getResourceTypeFromName(targetCart);
+      if (booking.type !== targetType) {
+        return {
+          valid: false,
+          reason: `Incompatible resource type: cannot move ${booking.type.toUpperCase()} booking onto ${targetCart} (${targetType.toUpperCase()}).`
+        };
+      }
+
+      const duration = booking.endMin - booking.startMin;
+      let clampedStart = targetStartMin;
+      if (clampedStart + duration > maxEndMin) {
+        clampedStart = maxEndMin - duration;
+      }
+      const clampedEnd = clampedStart + duration;
+
+      const cartField = timetableMode === 'opt' ? 'newCart' : 'origCart';
+      const targetBookings = processedState.bookings.filter(b => b[cartField] === targetCart && b.id !== booking.id);
+      const conflict = targetBookings.find(b => clampedStart < b.endMin && clampedEnd > b.startMin);
+
+      if (conflict) {
+        return {
+          valid: false,
+          reason: `Time conflict on ${targetCart}: overlaps with ${conflict.displayClass} (${conflict.startHHMM}-${conflict.endHHMM}).`
+        };
+      }
+
+      return { valid: true, clampedStart, clampedEnd };
+    }
+
+    function handleBlockDragStart(event, bookingId) {
+      const b = processedState.bookings.find(x => x.id === bookingId);
+      if (!b) return;
+      if (b.locked) {
+        event.preventDefault();
+        showToast(`🔒 ${b.displayClass} is locked and cannot be dragged. Click the block to unlock it first.`, 'error');
+        return;
+      }
+      draggedBookingId = bookingId;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', bookingId);
+      requestAnimationFrame(() => {
+        event.target.classList.add('opacity-50', 'scale-95');
+      });
+    }
+
+    function handleBlockDragEnd(event) {
+      draggedBookingId = null;
+      event.target.classList.remove('opacity-50', 'scale-95');
+      document.querySelectorAll('.drop-cell').forEach(cell => {
+        cell.classList.remove('bg-emerald-100/80', 'bg-rose-100/80', 'ring-2', 'ring-inset', 'ring-emerald-500', 'ring-rose-500');
+      });
+    }
+
+    function handleCellDragOver(event) {
+      event.preventDefault();
+      if (!draggedBookingId) return;
+      const cell = event.currentTarget;
+      const targetCart = cell.dataset.cart;
+      const slotMin = parseInt(cell.dataset.slotMin, 10);
+      const maxEnd = parseInt(cell.dataset.maxEnd, 10);
+      const booking = processedState.bookings.find(x => x.id === draggedBookingId);
+
+      const check = evaluateDropValidity(booking, targetCart, slotMin, maxEnd);
+      cell.classList.remove('bg-emerald-100/80', 'bg-rose-100/80', 'ring-2', 'ring-inset', 'ring-emerald-500', 'ring-rose-500');
+      if (check.valid) {
+        event.dataTransfer.dropEffect = 'move';
+        cell.classList.add('bg-emerald-100/80', 'ring-2', 'ring-inset', 'ring-emerald-500');
+      } else {
+        event.dataTransfer.dropEffect = 'none';
+        cell.classList.add('bg-rose-100/80', 'ring-2', 'ring-inset', 'ring-rose-500');
+      }
+    }
+
+    function handleCellDragLeave(event) {
+      const cell = event.currentTarget;
+      cell.classList.remove('bg-emerald-100/80', 'bg-rose-100/80', 'ring-2', 'ring-inset', 'ring-emerald-500', 'ring-rose-500');
+    }
+
+    function handleCellDrop(event) {
+      event.preventDefault();
+      const cell = event.currentTarget;
+      cell.classList.remove('bg-emerald-100/80', 'bg-rose-100/80', 'ring-2', 'ring-inset', 'ring-emerald-500', 'ring-rose-500');
+
+      const bookingId = draggedBookingId || event.dataTransfer.getData('text/plain');
+      const booking = processedState.bookings.find(x => x.id === bookingId);
+      if (!booking) return;
+
+      const targetCart = cell.dataset.cart;
+      const slotMin = parseInt(cell.dataset.slotMin, 10);
+      const maxEnd = parseInt(cell.dataset.maxEnd, 10);
+
+      const check = evaluateDropValidity(booking, targetCart, slotMin, maxEnd);
+      if (!check.valid) {
+        showToast(check.reason, 'error');
+        return;
+      }
+
+      const prevCart = timetableMode === 'opt' ? booking.newCart : booking.origCart;
+      const prevTime = `${booking.startHHMM}-${booking.endHHMM}`;
+
+      if (timetableMode === 'opt') {
+        booking.newCart = targetCart;
+      } else {
+        booking.origCart = targetCart;
+        booking.newCart = targetCart;
+      }
+
+      booking.startMin = check.clampedStart;
+      booking.endMin = check.clampedEnd;
+      booking.startHHMM = minutesToHHMM(check.clampedStart);
+      booking.endHHMM = minutesToHHMM(check.clampedEnd);
+
+      const newTime = `${booking.startHHMM}-${booking.endHHMM}`;
+      if (prevCart !== targetCart || prevTime !== newTime) {
+        hasManualEdits = true;
+        updateManualEditsUI();
+        recomputeDerivedOutputs(processedState.bookings);
+        showToast(`Moved ${booking.displayClass} to ${targetCart} (${newTime}). Checklists updated.`, 'success');
+      }
+    }
+
+    function renderAdminInstructions() {
+      // Output 2: Swaps Table
+      const swapsContainer = document.getElementById('swaps-table-container');
+      document.getElementById('swap-count-pill').textContent = `${processedState.swaps.length} Swap${processedState.swaps.length === 1 ? '' : 's'}`;
+
+      if (processedState.swaps.length === 0) {
+        swapsContainer.innerHTML = `<div class="p-4 text-sm text-slate-600 bg-slate-50">No cart reassignments were necessary.</div>`;
+      } else {
+        swapsContainer.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-slate-100 border-b border-slate-200 text-slate-700">
+                <th class="py-2.5 px-4 font-bold">Original Cart</th>
+                <th class="py-2.5 px-4 font-bold">Time Slot</th>
+                <th class="py-2.5 px-4 font-bold">Class</th>
+                <th class="py-2.5 px-4 font-bold">Reassigned To</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${processedState.swaps.map(s => `
+                <tr class="hover:bg-slate-50/80">
+                  <td class="py-2.5 px-4 font-semibold text-slate-700">${escapeHtml(s.origCart)}</td>
+                  <td class="py-2.5 px-4 font-mono text-slate-600">${escapeHtml(s.timeSlot)}</td>
+                  <td class="py-2.5 px-4">
+                    <span class="font-medium text-slate-900">${escapeHtml(s.classLabel)}</span>
+                    <span class="ml-1.5 px-2 py-0.5 rounded text-[11px] font-bold ${getLevelBadgeClasses(s.level)}">L${s.level ?? '?'}</span>
+                  </td>
+                  <td class="py-2.5 px-4 font-bold text-blue-700">${escapeHtml(s.reassignedTo)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      // Output 4: Checklist Table
+      const chkContainer = document.getElementById('checklist-table-container');
+      if (processedState.checklist.length === 0) {
+        chkContainer.innerHTML = `<div class="p-4 text-sm text-slate-600 bg-slate-50">No physical cart movements required today.</div>`;
+      } else {
+        chkContainer.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-slate-100 border-b border-slate-200 text-slate-700">
+                <th class="py-2.5 px-3 w-10 text-center no-print">Done</th>
+                <th class="py-2.5 px-4 font-bold">Action</th>
+                <th class="py-2.5 px-4 font-bold">Who</th>
+                <th class="py-2.5 px-4 font-bold">When</th>
+                <th class="py-2.5 px-4 font-bold">Details</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${processedState.checklist.map(item => `
+                <tr id="row-${item.id}" class="hover:bg-slate-50/80 transition">
+                  <td class="py-2.5 px-3 text-center no-print">
+                    <input type="checkbox" onchange="toggleChecklistRow('${item.id}', this.checked)" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                  </td>
+                  <td class="py-2.5 px-4 font-bold text-slate-900 whitespace-nowrap">${escapeHtml(item.action)}</td>
+                  <td class="py-2.5 px-4 text-slate-700 whitespace-nowrap">${escapeHtml(item.who)}</td>
+                  <td class="py-2.5 px-4 font-mono font-semibold text-blue-700 whitespace-nowrap">${escapeHtml(item.when)}</td>
+                  <td class="py-2.5 px-4 text-slate-700">${escapeHtml(item.details)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      // Output 3: Prose Instructions
+      const proseContainer = document.getElementById('prose-instructions-container');
+      proseContainer.innerHTML = processedState.instructions.map(inst => `
+        <div class="p-4 rounded-xl border ${inst.moved ? 'bg-white border-slate-200' : 'bg-emerald-50/50 border-emerald-200'}">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="font-bold text-sm text-slate-900">${escapeHtml(inst.cart)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${inst.moved ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'}">
+              ${inst.moved ? 'Inter-Floor Movement' : 'No Floor Travel'}
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">${escapeHtml(inst.text)}</p>
+        </div>
+      `).join('');
+    }
+
+    function renderFullSchedulesByCart() {
+      const container = document.getElementById('full-schedules-container');
+      const cartBookings = processedState.bookings.filter(b => b.category === 'ipad' || b.category === 'laptop');
+      const sortedCarts = sortCartNamesDisplayOrder([...new Set(cartBookings.map(b => b.newCart))]);
+
+      container.innerHTML = sortedCarts.map(cart => {
+        const rows = cartBookings
+          .filter(b => b.newCart === cart || b.origCart === cart)
+          .sort((a, b) => a.startMin - b.startMin);
+
+        return `
+          <div class="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+            <div class="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+              <h4 class="font-bold text-sm text-slate-900">${escapeHtml(cart)}</h4>
+              <span class="text-xs font-medium text-slate-500">${rows.length} booking${rows.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-600 bg-slate-50/60">
+                    <th class="py-2 px-3 font-bold">Time</th>
+                    <th class="py-2 px-3 font-bold">Class</th>
+                    <th class="py-2 px-3 font-bold">Level</th>
+                    <th class="py-2 px-3 font-bold">Orig</th>
+                    <th class="py-2 px-3 font-bold">New</th>
+                    <th class="py-2 px-3 font-bold">Teacher</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${rows.map(b => {
+                    const isMovedAway = b.origCart === cart && b.newCart !== cart;
+                    const isMovedHere = b.newCart === cart && b.origCart !== cart;
+                    const rowStyle = isMovedAway
+                      ? 'bg-slate-50 text-slate-400 line-through'
+                      : isMovedHere
+                        ? 'bg-blue-50/60 font-medium'
+                        : '';
+                    return `
+                      <tr class="${rowStyle}">
+                        <td class="py-2 px-3 font-mono whitespace-nowrap">${b.locked ? '🔒 ' : ''}${b.startHHMM}-${b.endHHMM}</td>
+                        <td class="py-2 px-3 font-semibold">${escapeHtml(b.displayClass)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">${b.level ? `Level ${b.level}` : '⚠️ Unknown'}</td>
+                        <td class="py-2 px-3">${escapeHtml(b.origCart)}</td>
+                        <td class="py-2 px-3 font-bold ${b.origCart !== b.newCart ? 'text-blue-700' : ''}">${escapeHtml(b.newCart)}</td>
+                        <td class="py-2 px-3 truncate max-w-[160px]" title="${escapeHtml(b.bookedFor)}">${escapeHtml(b.bookedFor)}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ==========================================================================
+       9. FILE UPLOAD HANDLERS (EXCEL / CSV PARSING VIA SHEETJS)
+       ========================================================================== */
+    function handleBookingUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+          // Locate header row containing "Resources" and "Timeslots"
+          let headerRowIdx = -1;
+          for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+            const rowStr = matrix[i].map(c => String(c).toLowerCase().trim());
+            if (rowStr.includes('resources') && (rowStr.includes('timeslots') || rowStr.includes('timeslot'))) {
+              headerRowIdx = i;
+              break;
+            }
+          }
+
+          if (headerRowIdx === -1) {
+            showToast('Could not locate "Resources" and "Timeslots" columns in the uploaded file.', 'error');
+            return;
+          }
+
+          // Extract date subtitle if present in top rows
+          for (let i = 0; i < headerRowIdx; i++) {
+            const line = matrix[i].join(' ').trim();
+            const dateMatch = line.match(/(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[^|]+20\d{2}/i);
+            if (dateMatch) {
+              document.getElementById('schedule-date-subtitle').textContent = `Schedule Date: ${dateMatch[0].trim()}`;
+              break;
+            }
+          }
+
+          const headers = matrix[headerRowIdx].map(h => String(h).replace(/\u00a0/g, ' ').trim());
+          const rows = [];
+          for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+            const rawArr = matrix[r];
+            if (!rawArr || rawArr.every(cell => String(cell).trim() === '')) continue;
+            const obj = {};
+            headers.forEach((h, idx) => {
+              if (h) obj[h] = rawArr[idx] !== undefined ? String(rawArr[idx]).trim() : '';
+            });
+            rows.push(obj);
+          }
+
+          // Update status banner to Live File Mode
+          const statusCard = document.getElementById('demo-status-card');
+          statusCard.className = 'bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex flex-col justify-between gap-3';
+          statusCard.innerHTML = `
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-200/80 text-emerald-900">
+                  Live File Processed
+                </span>
+                <button onclick="loadSampleData()" class="text-xs font-semibold text-emerald-800 hover:underline">Load Sample</button>
+              </div>
+              <p class="text-xs text-emerald-900 mt-2 leading-relaxed break-all">
+                Active File: <strong>${escapeHtml(file.name)}</strong> (${rows.length} rows parsed).
+              </p>
+            </div>
+            <div class="text-xs font-medium text-emerald-800">
+              Optimisation & logistics checklists updated automatically.
+            </div>
+          `;
+
+          processBookingRows(rows, file.name, false);
+          showToast(`Successfully processed ${rows.length} booking records from "${file.name}".`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast(`Error parsing booking file: ${err.message}`, 'error');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function handleLayoutUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+          const parsedSpec = [];
+          let currentLevel = null;
+
+          matrix.forEach(row => {
+            const firstCell = String(row[0] || '').trim();
+            const lvlMatch = firstCell.match(/^Level\s*(\d+)$/i);
+            if (lvlMatch) {
+              currentLevel = parseInt(lvlMatch[1], 10);
+              return;
+            }
+            if (!currentLevel) return;
+
+            const aliases = row
+              .map(c => String(c || '').trim().replace(/\.0$/, ''))
+              .filter(Boolean);
+
+            if (aliases.length > 0) {
+              const primaryLabel = aliases[1] ? `${aliases[1]} (${aliases[0]})` : aliases[0];
+              parsedSpec.push({
+                level: currentLevel,
+                aliases,
+                label: primaryLabel
+              });
+            }
+          });
+
+          if (parsedSpec.length === 0) {
+            showToast('Could not detect "Level 1", "Level 2", etc. sections in the layout file.', 'error');
+            return;
+          }
+
+          activeRoomSpec = parsedSpec;
+          roomLookupMap = buildRoomLookupMap(activeRoomSpec);
+          try {
+            localStorage.setItem('school_cart_layout_v1', JSON.stringify(activeRoomSpec));
+          } catch (storageErr) {}
+
+          updateLayoutUI(true);
+          if (currentRawRows.length > 0) {
+            processBookingRows(currentRawRows, currentFileLabel, currentIsDemo);
+          }
+          showToast(`Saved custom school layout (${parsedSpec.length} rooms across levels).`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast(`Error reading school layout file: ${err.message}`, 'error');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    /* ==========================================================================
+       10. INTERACTIVE UI CONTROLS, MODALS & CLIPBOARD
+       ========================================================================== */
+    function switchTab(tabKey) {
+      activeTab = tabKey;
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tabKey}`).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 transition';
+      });
+      const activeBtn = document.getElementById(`tab-btn-${tabKey}`);
+      activeBtn.className = 'tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 border-blue-600 text-blue-700 bg-white transition';
+    }
+
+    function setTimetableMode(mode) {
+      timetableMode = mode;
+      const optBtn = document.getElementById('view-opt-btn');
+      const origBtn = document.getElementById('view-orig-btn');
+      if (mode === 'opt') {
+        optBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-2xs transition';
+        origBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+      } else {
+        origBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-white shadow-2xs transition';
+        optBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+      }
+      renderTimetable();
+    }
+
+    function openBookingModal(bookingId) {
+      const b = processedState.bookings.find(x => x.id === bookingId);
+      if (!b) return;
+      activeModalBookingId = bookingId;
+
+      const lvlBadge = document.getElementById('modal-level-badge');
+      lvlBadge.textContent = b.level ? `Level ${b.level}` : 'Level Unmatched';
+      lvlBadge.className = `inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${getLevelBadgeClasses(b.level)}`;
+
+      const newBadge = document.getElementById('modal-new-badge');
+      if (b.isLastMinute) {
+        newBadge.classList.remove('hidden');
+      } else {
+        newBadge.classList.add('hidden');
+      }
+
+      document.getElementById('modal-title').textContent = `${b.locked ? '🔒 ' : ''}${b.displayClass}`;
+      document.getElementById('modal-time').textContent = `${b.startHHMM}-${b.endHHMM} (${formatDisplayTime(b.startHHMM)} – ${formatDisplayTime(b.endHHMM)})`;
+      document.getElementById('modal-orig-cart').textContent = b.origCart;
+      document.getElementById('modal-new-cart').textContent = b.origCart !== b.newCart ? `${b.newCart} (Reassigned)` : `${b.newCart} (Unchanged)`;
+      document.getElementById('modal-teacher').textContent = b.bookedFor;
+
+      const byRow = document.getElementById('modal-booked-by-row');
+      if (b.bookedBy && b.bookedBy.toLowerCase() !== b.bookedFor.toLowerCase()) {
+        byRow.classList.remove('hidden');
+        document.getElementById('modal-booked-by').textContent = b.bookedBy;
+      } else {
+        byRow.classList.add('hidden');
+      }
+
+      document.getElementById('modal-remarks').textContent = b.remarksText;
+
+      const lockBtn = document.getElementById('modal-toggle-lock-btn');
+      lockBtn.textContent = b.locked ? '🔓 Unlock Booking' : '🔒 Lock Booking';
+
+      const modal = document.getElementById('booking-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeModal() {
+      activeModalBookingId = null;
+      const modal = document.getElementById('booking-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function toggleModalBookingLock() {
+      if (!activeModalBookingId) return;
+      const b = processedState.bookings.find(x => x.id === activeModalBookingId);
+      if (!b) return;
+      b.locked = !b.locked;
+      hasManualEdits = true;
+      updateManualEditsUI();
+      recomputeDerivedOutputs(processedState.bookings);
+      openBookingModal(b.id);
+      showToast(b.locked ? `Locked ${b.displayClass} on ${b.newCart}.` : `Unlocked ${b.displayClass}.`, 'info');
+    }
+
+    function deleteModalBooking() {
+      if (!activeModalBookingId) return;
+      const idx = processedState.bookings.findIndex(x => x.id === activeModalBookingId);
+      if (idx === -1) return;
+      const removed = processedState.bookings[idx];
+      processedState.bookings.splice(idx, 1);
+      hasManualEdits = true;
+      updateManualEditsUI();
+      closeModal();
+      recomputeDerivedOutputs(processedState.bookings);
+      showToast(`Deleted booking for ${removed.displayClass} (${removed.startHHMM}-${removed.endHHMM}).`, 'info');
+    }
+
+    /* ==========================================================================
+       10B. + LAST MINUTE BOOKING MODAL & VALIDATION LOGIC
+       ========================================================================== */
+    const PERIOD_DEFINITIONS = [
+      { period: 1, startMin: 7 * 60 + 30, endMin: 8 * 60 + 0, label: 'Period 1 (0730-0800)' },
+      { period: 2, startMin: 8 * 60 + 0, endMin: 8 * 60 + 30, label: 'Period 2 (0800-0830)' },
+      { period: 3, startMin: 8 * 60 + 30, endMin: 9 * 60 + 0, label: 'Period 3 (0830-0900)' },
+      { period: 4, startMin: 9 * 60 + 0, endMin: 9 * 60 + 30, label: 'Period 4 (0900-0930)' },
+      { period: 5, startMin: 9 * 60 + 30, endMin: 10 * 60 + 0, label: 'Period 5 (0930-1000)' },
+      { period: 6, startMin: 10 * 60 + 0, endMin: 10 * 60 + 30, label: 'Period 6 (1000-1030)' },
+      { period: 7, startMin: 10 * 60 + 30, endMin: 11 * 60 + 0, label: 'Period 7 (1030-1100)' },
+      { period: 8, startMin: 11 * 60 + 0, endMin: 11 * 60 + 30, label: 'Period 8 (1100-1130)' },
+      { period: 9, startMin: 11 * 60 + 30, endMin: 12 * 60 + 0, label: 'Period 9 (1130-1200)' },
+      { period: 10, startMin: 12 * 60 + 0, endMin: 12 * 60 + 30, label: 'Period 10 (1200-1230)' },
+      { period: 11, startMin: 12 * 60 + 30, endMin: 13 * 60 + 0, label: 'Period 11 (1230-1300)' },
+      { period: 12, startMin: 13 * 60 + 0, endMin: 13 * 60 + 30, label: 'Period 12 (1300-1330)' }
+    ];
+
+    function openLastMinuteModal() {
+      const startSel = document.getElementById('lm-start-period');
+      const endSel = document.getElementById('lm-end-period');
+
+      startSel.innerHTML = PERIOD_DEFINITIONS.map(p => `<option value="${p.period}">${p.label}</option>`).join('');
+      endSel.innerHTML = PERIOD_DEFINITIONS.map(p => `<option value="${p.period}">${p.label}</option>`).join('');
+
+      document.getElementById('last-minute-form').reset();
+      startSel.value = '1';
+      endSel.value = '2';
+      document.getElementById('lm-room-match-hint').textContent = 'Type a class or room code to auto-detect floor level.';
+      document.getElementById('lm-room-match-hint').className = 'text-[11px] text-slate-500 mt-1';
+
+      updateLastMinuteCartOptions();
+
+      const modal = document.getElementById('last-minute-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => document.getElementById('lm-room').focus(), 50);
+    }
+
+    function closeLastMinuteModal() {
+      const modal = document.getElementById('last-minute-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function syncLastMinuteEndPeriod() {
+      const startP = parseInt(document.getElementById('lm-start-period').value, 10);
+      const endSel = document.getElementById('lm-end-period');
+      if (parseInt(endSel.value, 10) < startP) {
+        endSel.value = String(startP);
+      }
+      updateLastMinuteCartOptions();
+    }
+
+    function handleLastMinuteRoomInput() {
+      const rawRoom = document.getElementById('lm-room').value.trim();
+      const hintEl = document.getElementById('lm-room-match-hint');
+      const levelSel = document.getElementById('lm-level');
+
+      if (!rawRoom) {
+        hintEl.textContent = 'Type a class or room code to auto-detect floor level.';
+        hintEl.className = 'text-[11px] text-slate-500 mt-1';
+        return;
+      }
+
+      const resolved = resolveRoomAndFloor(rawRoom, '');
+      if (resolved.level !== null) {
+        levelSel.value = String(resolved.level);
+        hintEl.textContent = `Matched: ${resolved.displayClass} → Level ${resolved.level}`;
+        hintEl.className = 'text-[11px] font-semibold text-emerald-700 mt-1';
+      } else {
+        hintEl.textContent = `Room "${rawRoom}" not in directory — select floor manually or leave unmatched.`;
+        hintEl.className = 'text-[11px] font-medium text-amber-700 mt-1';
+      }
+      updateLastMinuteCartOptions();
+    }
+
+    function getLastMinuteTimeWindow() {
+      const startP = parseInt(document.getElementById('lm-start-period').value, 10);
+      let endP = parseInt(document.getElementById('lm-end-period').value, 10);
+      if (endP < startP) endP = startP;
+      const p1 = PERIOD_DEFINITIONS.find(p => p.period === startP) || PERIOD_DEFINITIONS[0];
+      const p2 = PERIOD_DEFINITIONS.find(p => p.period === endP) || p1;
+      return { startMin: p1.startMin, endMin: p2.endMin };
+    }
+
+    function findBestFreeCartForWindow(startMin, endMin, targetLevel, preferredType = 'ipad') {
+      const candidates = STANDARD_RESOURCES.filter(c => getResourceTypeFromName(c) === preferredType);
+      let bestCart = null;
+      let bestScore = Infinity;
+
+      candidates.forEach(cart => {
+        const list = processedState.bookings.filter(b => b.newCart === cart);
+        const busy = list.some(b => startMin < b.endMin && endMin > b.startMin);
+        if (busy) return;
+
+        let score = 10;
+        if (targetLevel !== null) {
+          const valid = list.filter(b => b.level !== null).sort((a, b) => a.startMin - b.startMin);
+          if (valid.length === 0) {
+            score = 5;
+          } else {
+            const before = [...valid].reverse().find(b => b.endMin <= startMin);
+            const after = valid.find(b => b.startMin >= endMin);
+            const distBefore = before ? Math.abs(before.level - targetLevel) : 99;
+            const distAfter = after ? Math.abs(after.level - targetLevel) : 99;
+            score = Math.min(distBefore, distAfter);
+          }
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          bestCart = cart;
+        }
+      });
+
+      return bestCart;
+    }
+
+    function updateLastMinuteCartOptions() {
+      const { startMin, endMin } = getLastMinuteTimeWindow();
+      const lvlVal = document.getElementById('lm-level').value;
+      const targetLevel = lvlVal ? parseInt(lvlVal, 10) : null;
+      const cartSel = document.getElementById('lm-cart');
+      const prevSelected = cartSel.value;
+
+      const allResources = sortCartNamesDisplayOrder([
+        ...new Set([...STANDARD_RESOURCES, ...processedState.bookings.map(b => b.newCart)])
+      ]);
+
+      const bestIpadCart = findBestFreeCartForWindow(startMin, endMin, targetLevel, 'ipad');
+      lmSuggestedCart = bestIpadCart || findBestFreeCartForWindow(startMin, endMin, targetLevel, 'laptop');
+
+      let optionsHtml = '';
+      if (bestIpadCart) {
+        optionsHtml += `<option value="AUTO_BEST">✨ Auto-Assign Best Available (${bestIpadCart}${targetLevel ? ` — closest to L${targetLevel}` : ''})</option>`;
+      }
+
+      let freeCount = 0;
+      allResources.forEach(res => {
+        const busyBooking = processedState.bookings.find(
+          b => b.newCart === res && startMin < b.endMin && endMin > b.startMin
+        );
+        if (!busyBooking) freeCount++;
+        const statusLabel = busyBooking
+          ? ` [Busy: ${busyBooking.displayClass} ${busyBooking.startHHMM}-${busyBooking.endHHMM}]`
+          : ' [Available]';
+        optionsHtml += `<option value="${escapeHtml(res)}">${escapeHtml(res)}${statusLabel}</option>`;
+      });
+
+      cartSel.innerHTML = optionsHtml;
+      if (prevSelected && [...cartSel.options].some(o => o.value === prevSelected)) {
+        cartSel.value = prevSelected;
+      } else if (bestIpadCart) {
+        cartSel.value = 'AUTO_BEST';
+      }
+
+      document.getElementById('lm-cart-availability-hint').textContent = `${freeCount} of ${allResources.length} resources free in slot`;
+      checkLastMinuteConflictBanner();
+    }
+
+    function checkLastMinuteConflictBanner() {
+      const cartSel = document.getElementById('lm-cart');
+      const selectedVal = cartSel.value;
+      const warningBox = document.getElementById('lm-conflict-warning');
+
+      if (!selectedVal || selectedVal === 'AUTO_BEST') {
+        warningBox.classList.add('hidden');
+        return;
+      }
+
+      const { startMin, endMin } = getLastMinuteTimeWindow();
+      const conflict = processedState.bookings.find(
+        b => b.newCart === selectedVal && startMin < b.endMin && endMin > b.startMin
+      );
+
+      if (conflict) {
+        document.getElementById('lm-conflict-text').textContent =
+          `${selectedVal} is already booked for ${conflict.displayClass} (${conflict.startHHMM}-${conflict.endHHMM}).`;
+        const sugBtn = document.getElementById('lm-use-suggested-btn');
+        if (lmSuggestedCart) {
+          sugBtn.textContent = `Switch to ${lmSuggestedCart}`;
+          sugBtn.classList.remove('hidden');
+        } else {
+          sugBtn.classList.add('hidden');
+        }
+        warningBox.classList.remove('hidden');
+      } else {
+        warningBox.classList.add('hidden');
+      }
+    }
+
+    function applySuggestedCart() {
+      if (!lmSuggestedCart) return;
+      const cartSel = document.getElementById('lm-cart');
+      cartSel.value = lmSuggestedCart;
+      checkLastMinuteConflictBanner();
+    }
+
+    function submitLastMinuteBooking(event) {
+      event.preventDefault();
+      const rawRoom = document.getElementById('lm-room').value.trim();
+      const lvlVal = document.getElementById('lm-level').value;
+      const manualLevel = lvlVal ? parseInt(lvlVal, 10) : null;
+      const { startMin, endMin } = getLastMinuteTimeWindow();
+      let chosenCart = document.getElementById('lm-cart').value;
+      const teacher = document.getElementById('lm-teacher').value.trim();
+      const bookedBy = document.getElementById('lm-booked-by').value.trim() || teacher;
+      const extraRemarks = document.getElementById('lm-remarks').value.trim();
+      const locked = document.getElementById('lm-locked').checked || isBookingLocked(rawRoom, extraRemarks);
+
+      if (chosenCart === 'AUTO_BEST') {
+        chosenCart = lmSuggestedCart || 'cart1';
+      }
+
+      // Check for time conflicts on chosenCart
+      const conflict = processedState.bookings.find(
+        b => b.newCart === chosenCart && startMin < b.endMin && endMin > b.startMin
+      );
+      if (conflict) {
+        showToast(`Cannot book ${chosenCart}: conflicts with ${conflict.displayClass} (${conflict.startHHMM}-${conflict.endHHMM}). Pick an available cart.`, 'error');
+        checkLastMinuteConflictBanner();
+        return;
+      }
+
+      const resolved = resolveRoomAndFloor(rawRoom, '');
+      const finalLevel = manualLevel !== null ? manualLevel : resolved.level;
+      const displayClass = resolved.level !== null ? resolved.displayClass : rawRoom;
+      const resType = getResourceTypeFromName(chosenCart);
+      const startHHMM = minutesToHHMM(startMin);
+      const endHHMM = minutesToHHMM(endMin);
+      const remarksText = [rawRoom, extraRemarks].filter(Boolean).join(' ') || '(no remarks)';
+
+      const newBooking = {
+        id: `bk-lm-${Date.now()}`,
+        origCart: chosenCart,
+        newCart: chosenCart,
+        category: resType,
+        type: resType,
+        startHHMM,
+        endHHMM,
+        startMin,
+        endMin,
+        remarksText,
+        displayClass,
+        level: finalLevel,
+        bookedFor: teacher,
+        bookedBy,
+        locked,
+        isLastMinute: true
+      };
+
+      processedState.bookings.push(newBooking);
+      hasManualEdits = true;
+      updateManualEditsUI();
+      closeLastMinuteModal();
+      recomputeDerivedOutputs(processedState.bookings);
+      showToast(`Added last-minute booking: ${displayClass} on ${chosenCart} (${startHHMM}-${endHHMM}).`, 'success');
+    }
+
+    function toggleChecklistRow(rowId, isChecked) {
+      const tr = document.getElementById(`row-${rowId}`);
+      if (!tr) return;
+      if (isChecked) {
+        tr.classList.add('bg-emerald-50/70', 'text-slate-400', 'line-through');
+      } else {
+        tr.classList.remove('bg-emerald-50/70', 'text-slate-400', 'line-through');
+      }
+    }
+
+    function resetChecklistTicks() {
+      document.querySelectorAll('#checklist-table-container input[type="checkbox"]').forEach(cb => {
+        cb.checked = false;
+        cb.dispatchEvent(new Event('change'));
+      });
+    }
+
+    function copyFormattedReport() {
+      const textarea = document.getElementById('formatted-report-text');
+      textarea.select();
+      textarea.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('Standardised Daily Booking Report copied to clipboard.', 'success');
+      } catch (err) {
+        showToast('Unable to copy automatically — please press Ctrl+C / Cmd+C.', 'error');
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        error: 'bg-rose-900 text-white border-rose-700',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 4200);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function loadSampleData() {
+      document.getElementById('schedule-date-subtitle').textContent = 'Schedule Date: Thursday, 22 October 2026';
+      const statusCard = document.getElementById('demo-status-card');
+      statusCard.className = 'bg-amber-50 border border-amber-200 rounded-2xl p-5 flex flex-col justify-between gap-3';
+      statusCard.innerHTML = `
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-200/80 text-amber-900">
+              Sample Data Loaded
+            </span>
+            <button onclick="loadSampleData()" class="text-xs font-semibold text-amber-800 hover:underline">Reload Demo</button>
+          </div>
+          <p class="text-xs text-amber-900/90 mt-2 leading-relaxed">
+            Currently displaying sample bookings (<strong>Thursday, 22 October 2026</strong>). Upload your daily Excel/CSV file on the left to process a new schedule.
+          </p>
+        </div>
+        <div class="text-xs font-medium text-amber-800 flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span>100% browser-based — no data leaves your PC</span>
+        </div>
+      `;
+      processBookingRows(SAMPLE_BOOKINGS_RAW, 'Sample Schedule', true);
+    }
+
+    /* ==========================================================================
+       11. DRAG-AND-DROP FILE UPLOAD & INITIALISATION
+       ========================================================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      initRoomDatabase();
+      loadSampleData();
+
+      const dropzone = document.getElementById('dropzone');
+      ['dragenter', 'dragover'].forEach(evtName => {
+        dropzone.addEventListener(evtName, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('border-blue-600', 'bg-blue-50/50');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        dropzone.addEventListener(evtName, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('border-blue-600', 'bg-blue-50/50');
+        });
+      });
+
+      dropzone.addEventListener('drop', e => {
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          handleBookingUpload({ target: { files } });
+        }
+      });
+    });
+  </script>
+</body>
+</html>
